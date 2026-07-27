@@ -1,0 +1,131 @@
+import { useState } from 'react';
+import { Link, useRoute } from 'wouter';
+import {
+  LayoutDashboard,
+  AlertTriangle,
+  ShieldAlert,
+  Server,
+  Crosshair,
+  Sparkles,
+  Zap,
+  FileText,
+  Users,
+  Settings,
+  ChevronLeft,
+  ChevronRight,
+} from 'lucide-react';
+import { cn } from '@/lib/utils';
+import { useAuth } from '@/contexts/auth-context';
+import { useGetAlerts, useGetIncidents } from '@workspace/api-client-react';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+
+interface NavItem {
+  label: string;
+  path: string;
+  icon: React.ComponentType<{ className?: string }>;
+  badge?: number;
+  adminOnly?: boolean;
+}
+
+export function AppSidebar() {
+  const [collapsed, setCollapsed] = useState(false);
+  const { user } = useAuth();
+
+  const { data: alertsData } = useGetAlerts({ status: 'open' });
+  const { data: incidentsData } = useGetIncidents({ status: 'open' });
+
+  const openAlertsCount = alertsData?.total || 0;
+  const activeIncidentsCount = incidentsData?.total || 0;
+
+  const navItems: NavItem[] = [
+    { label: 'Dashboard', path: '/dashboard', icon: LayoutDashboard },
+    { label: 'Alerts', path: '/alerts', icon: AlertTriangle, badge: openAlertsCount },
+    { label: 'Incidents', path: '/incidents', icon: ShieldAlert, badge: activeIncidentsCount },
+    { label: 'Assets', path: '/assets', icon: Server },
+    { label: 'Threat Intel', path: '/threat-intel', icon: Crosshair },
+    { label: 'AI Assistant', path: '/ai-assistant', icon: Sparkles },
+    { label: 'Response', path: '/response', icon: Zap },
+    { label: 'Reports', path: '/reports', icon: FileText },
+    { label: 'Users', path: '/users', icon: Users, adminOnly: true },
+    { label: 'Settings', path: '/settings', icon: Settings },
+  ];
+
+  const filteredItems = navItems.filter((item) =>
+    item.adminOnly ? user?.role === 'admin' : true
+  );
+
+  return (
+    <aside
+      className={cn(
+        'fixed left-0 top-0 h-screen bg-sidebar border-r border-sidebar-border flex flex-col transition-all z-40',
+        collapsed ? 'w-16' : 'w-60'
+      )}
+      data-testid="sidebar"
+    >
+      <div className="h-16 flex items-center justify-between px-4 border-b border-sidebar-border">
+        {!collapsed && (
+          <div className="flex items-center gap-2">
+            <div className="w-8 h-8 bg-primary rounded flex items-center justify-center">
+              <ShieldAlert className="w-5 h-5 text-primary-foreground" />
+            </div>
+            <span className="font-bold text-lg tracking-tight">Smart SOC</span>
+          </div>
+        )}
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={() => setCollapsed(!collapsed)}
+          className="hover:bg-sidebar-accent"
+          data-testid="button-toggle-sidebar"
+        >
+          {collapsed ? (
+            <ChevronRight className="w-4 h-4" />
+          ) : (
+            <ChevronLeft className="w-4 h-4" />
+          )}
+        </Button>
+      </div>
+
+      <nav className="flex-1 overflow-y-auto py-4">
+        <ul className="space-y-1 px-2">
+          {filteredItems.map((item) => {
+            const [isActive] = useRoute(item.path === '/dashboard' ? '/' : item.path);
+            const Icon = item.icon;
+
+            return (
+              <li key={item.path}>
+                <Link
+                  href={item.path === '/dashboard' ? '/' : item.path}
+                  className={cn(
+                    'flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-colors',
+                    'hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
+                    isActive
+                      ? 'bg-sidebar-accent text-sidebar-accent-foreground border-l-2 border-primary'
+                      : 'text-sidebar-foreground'
+                  )}
+                  data-testid={`link-nav-${item.path.replace(/\//g, '-')}`}
+                >
+                  <Icon className={cn('flex-shrink-0', collapsed ? 'w-5 h-5' : 'w-4 h-4')} />
+                  {!collapsed && (
+                    <>
+                      <span className="flex-1">{item.label}</span>
+                      {item.badge !== undefined && item.badge > 0 && (
+                        <Badge
+                          variant="secondary"
+                          className="ml-auto bg-primary text-primary-foreground text-xs px-1.5 py-0"
+                        >
+                          {item.badge}
+                        </Badge>
+                      )}
+                    </>
+                  )}
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </nav>
+    </aside>
+  );
+}

@@ -1,22 +1,43 @@
 openapi: 3.1.0
 info:
-  # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
-  description: API specification
+  description: Smart SOC API
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
     description: Health operations
+  - name: auth
+    description: Authentication
+  - name: dashboard
+    description: Dashboard metrics
+  - name: alerts
+    description: Security alerts
+  - name: incidents
+    description: Incident management
+  - name: assets
+    description: Asset inventory
+  - name: threatIntel
+    description: Threat intelligence
+  - name: aiAssistant
+    description: AI security assistant
+  - name: reports
+    description: Reports
+  - name: users
+    description: User management
+  - name: response
+    description: Automated response actions
+  - name: events
+    description: Security events feed
+
 paths:
   /healthz:
     get:
       operationId: healthCheck
       tags: [health]
       summary: Health check
-      description: Returns server health status
       responses:
         "200":
           description: Healthy
@@ -24,13 +45,1584 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  # ─── AUTH ──────────────────────────────────────────────────────────────────
+  /auth/login:
+    post:
+      operationId: login
+      tags: [auth]
+      summary: Login
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginInput"
+      responses:
+        "200":
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+        "401":
+          description: Invalid credentials
+
+  /auth/register:
+    post:
+      operationId: register
+      tags: [auth]
+      summary: Register a new user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterInput"
+      responses:
+        "201":
+          description: User created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+
+  /auth/me:
+    get:
+      operationId: getMe
+      tags: [auth]
+      summary: Get current user
+      responses:
+        "200":
+          description: Current user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "401":
+          description: Unauthorized
+
+  /auth/logout:
+    post:
+      operationId: logout
+      tags: [auth]
+      summary: Logout
+      responses:
+        "200":
+          description: Logged out
+
+  # ─── DASHBOARD ─────────────────────────────────────────────────────────────
+  /dashboard/stats:
+    get:
+      operationId: getDashboardStats
+      tags: [dashboard]
+      summary: Get dashboard summary statistics
+      responses:
+        "200":
+          description: Dashboard stats
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardStats"
+
+  /dashboard/events-timeline:
+    get:
+      operationId: getEventsTimeline
+      tags: [dashboard]
+      summary: Security events over time (last 24h)
+      responses:
+        "200":
+          description: Events timeline
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TimelinePoint"
+
+  /dashboard/top-attackers:
+    get:
+      operationId: getTopAttackers
+      tags: [dashboard]
+      summary: Top attacking countries and IPs
+      responses:
+        "200":
+          description: Top attacker data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TopAttackers"
+
+  /dashboard/protocol-distribution:
+    get:
+      operationId: getProtocolDistribution
+      tags: [dashboard]
+      summary: Protocol distribution pie chart data
+      responses:
+        "200":
+          description: Protocol distribution
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ProtocolStat"
+
+  /dashboard/severity-distribution:
+    get:
+      operationId: getSeverityDistribution
+      tags: [dashboard]
+      summary: Alert severity distribution
+      responses:
+        "200":
+          description: Severity distribution
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SeverityStat"
+
+  # ─── EVENTS ────────────────────────────────────────────────────────────────
+  /events:
+    get:
+      operationId: getEvents
+      tags: [events]
+      summary: Get live security event feed
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 50
+        - name: source
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Security events
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SecurityEvent"
+
+  # ─── ALERTS ────────────────────────────────────────────────────────────────
+  /alerts:
+    get:
+      operationId: getAlerts
+      tags: [alerts]
+      summary: List all alerts
+      parameters:
+        - name: severity
+          in: query
+          schema:
+            type: string
+            enum: [critical, high, medium, low]
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [open, in_progress, closed, escalated]
+        - name: source
+          in: query
+          schema:
+            type: string
+        - name: search
+          in: query
+          schema:
+            type: string
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+      responses:
+        "200":
+          description: List of alerts
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AlertsPage"
+
+  /alerts/{id}:
+    get:
+      operationId: getAlert
+      tags: [alerts]
+      summary: Get alert by ID
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Alert detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AlertDetail"
+        "404":
+          description: Not found
+
+    patch:
+      operationId: updateAlert
+      tags: [alerts]
+      summary: Update alert (status, assignee)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AlertUpdate"
+      responses:
+        "200":
+          description: Updated alert
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Alert"
+
+  /alerts/{id}/escalate:
+    post:
+      operationId: escalateAlert
+      tags: [alerts]
+      summary: Escalate alert to incident
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "201":
+          description: Incident created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Incident"
+
+  /alerts/{id}/timeline:
+    get:
+      operationId: getAlertTimeline
+      tags: [alerts]
+      summary: Get alert activity timeline
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Timeline events
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TimelineEvent"
+
+  # ─── INCIDENTS ─────────────────────────────────────────────────────────────
+  /incidents:
+    get:
+      operationId: getIncidents
+      tags: [incidents]
+      summary: List incidents
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [open, investigating, contained, resolved, closed]
+        - name: priority
+          in: query
+          schema:
+            type: string
+            enum: [critical, high, medium, low]
+        - name: search
+          in: query
+          schema:
+            type: string
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+      responses:
+        "200":
+          description: List of incidents
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IncidentsPage"
+
+    post:
+      operationId: createIncident
+      tags: [incidents]
+      summary: Create a new incident
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IncidentInput"
+      responses:
+        "201":
+          description: Incident created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Incident"
+
+  /incidents/{id}:
+    get:
+      operationId: getIncident
+      tags: [incidents]
+      summary: Get incident by ID
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Incident detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IncidentDetail"
+        "404":
+          description: Not found
+
+    patch:
+      operationId: updateIncident
+      tags: [incidents]
+      summary: Update incident
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IncidentUpdate"
+      responses:
+        "200":
+          description: Updated incident
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Incident"
+
+  /incidents/{id}/notes:
+    post:
+      operationId: addIncidentNote
+      tags: [incidents]
+      summary: Add investigation note to incident
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NoteInput"
+      responses:
+        "201":
+          description: Note added
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Note"
+
+  # ─── ASSETS ────────────────────────────────────────────────────────────────
+  /assets:
+    get:
+      operationId: getAssets
+      tags: [assets]
+      summary: List monitored assets
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [online, offline, at_risk]
+        - name: search
+          in: query
+          schema:
+            type: string
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+      responses:
+        "200":
+          description: List of assets
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AssetsPage"
+
+    post:
+      operationId: createAsset
+      tags: [assets]
+      summary: Register a new asset
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AssetInput"
+      responses:
+        "201":
+          description: Asset created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Asset"
+
+  /assets/{id}:
+    get:
+      operationId: getAsset
+      tags: [assets]
+      summary: Get asset by ID
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Asset detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Asset"
+        "404":
+          description: Not found
+
+    patch:
+      operationId: updateAsset
+      tags: [assets]
+      summary: Update asset
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AssetUpdate"
+      responses:
+        "200":
+          description: Updated asset
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Asset"
+
+  /assets/summary:
+    get:
+      operationId: getAssetsSummary
+      tags: [assets]
+      summary: Asset counts by status and risk
+      responses:
+        "200":
+          description: Asset summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AssetsSummary"
+
+  # ─── THREAT INTELLIGENCE ───────────────────────────────────────────────────
+  /threat-intel/lookup:
+    post:
+      operationId: lookupThreatIntel
+      tags: [threatIntel]
+      summary: Look up IP or domain reputation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ThreatLookupInput"
+      responses:
+        "200":
+          description: Threat intelligence result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ThreatIntelResult"
+
+  /threat-intel/iocs:
+    get:
+      operationId: getIocs
+      tags: [threatIntel]
+      summary: List known indicators of compromise
+      parameters:
+        - name: type
+          in: query
+          schema:
+            type: string
+            enum: [ip, domain, hash, url]
+        - name: riskLevel
+          in: query
+          schema:
+            type: string
+            enum: [critical, high, medium, low]
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+      responses:
+        "200":
+          description: List of IOCs
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IocsPage"
+
+  # ─── AI ASSISTANT ──────────────────────────────────────────────────────────
+  /ai/chat:
+    post:
+      operationId: aiChat
+      tags: [aiAssistant]
+      summary: Send a message to the AI security assistant
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AiChatInput"
+      responses:
+        "200":
+          description: AI response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AiChatResult"
+
+  /ai/summarize-alert/{id}:
+    post:
+      operationId: summarizeAlert
+      tags: [aiAssistant]
+      summary: AI summary of an alert
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: AI alert summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AiSummary"
+
+  /ai/suggest-response/{incidentId}:
+    post:
+      operationId: suggestIncidentResponse
+      tags: [aiAssistant]
+      summary: AI suggested response actions for incident
+      parameters:
+        - name: incidentId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Suggested actions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AiResponseSuggestion"
+
+  # ─── AUTOMATED RESPONSE ────────────────────────────────────────────────────
+  /response/actions:
+    get:
+      operationId: getResponseActions
+      tags: [response]
+      summary: List available response actions
+      responses:
+        "200":
+          description: Response action list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ResponseAction"
+
+    post:
+      operationId: executeResponseAction
+      tags: [response]
+      summary: Execute a response action
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResponseActionInput"
+      responses:
+        "200":
+          description: Action result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseActionResult"
+
+  /response/history:
+    get:
+      operationId: getResponseHistory
+      tags: [response]
+      summary: Get history of executed response actions
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+      responses:
+        "200":
+          description: Response history
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ResponseHistoryEntry"
+
+  # ─── REPORTS ───────────────────────────────────────────────────────────────
+  /reports:
+    get:
+      operationId: getReports
+      tags: [reports]
+      summary: List generated reports
+      responses:
+        "200":
+          description: List of reports
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Report"
+
+    post:
+      operationId: generateReport
+      tags: [reports]
+      summary: Generate a new report
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReportInput"
+      responses:
+        "201":
+          description: Report generated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Report"
+
+  # ─── USERS ─────────────────────────────────────────────────────────────────
+  /users:
+    get:
+      operationId: getUsers
+      tags: [users]
+      summary: List all users
+      responses:
+        "200":
+          description: List of users
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/User"
+
+  /users/{id}:
+    get:
+      operationId: getUser
+      tags: [users]
+      summary: Get user by ID
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: User
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "404":
+          description: Not found
+
+    patch:
+      operationId: updateUser
+      tags: [users]
+      summary: Update user (role, profile)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserUpdate"
+      responses:
+        "200":
+          description: Updated user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+
+    delete:
+      operationId: deleteUser
+      tags: [users]
+      summary: Delete user
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Deleted
+
+# ─── SCHEMAS ───────────────────────────────────────────────────────────────────
 components:
   schemas:
     HealthStatus:
       type: object
+      required: [status]
       properties:
         status:
           type: string
-      required:
-        - status
 
+    # Auth
+    LoginInput:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+        password:
+          type: string
+
+    RegisterInput:
+      type: object
+      required: [name, email, password, role]
+      properties:
+        name:
+          type: string
+        email:
+          type: string
+        password:
+          type: string
+        role:
+          type: string
+          enum: [analyst, manager, admin]
+
+    AuthResponse:
+      type: object
+      required: [token, user]
+      properties:
+        token:
+          type: string
+        user:
+          $ref: "#/components/schemas/User"
+
+    User:
+      type: object
+      required: [id, name, email, role, createdAt]
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        email:
+          type: string
+        role:
+          type: string
+          enum: [analyst, manager, admin]
+        avatar:
+          type: ["string", "null"]
+        isActive:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+        lastLogin:
+          type: ["string", "null"]
+          format: date-time
+
+    UserUpdate:
+      type: object
+      properties:
+        name:
+          type: string
+        role:
+          type: string
+          enum: [analyst, manager, admin]
+        isActive:
+          type: boolean
+
+    # Dashboard
+    DashboardStats:
+      type: object
+      required: [totalAlerts, criticalAlerts, highAlerts, mediumAlerts, lowAlerts, activeIncidents, systemsOnline, systemsOffline, alertsTrend]
+      properties:
+        totalAlerts:
+          type: integer
+        criticalAlerts:
+          type: integer
+        highAlerts:
+          type: integer
+        mediumAlerts:
+          type: integer
+        lowAlerts:
+          type: integer
+        activeIncidents:
+          type: integer
+        systemsOnline:
+          type: integer
+        systemsOffline:
+          type: integer
+        alertsTrend:
+          type: number
+          description: Percentage change vs previous period
+
+    TimelinePoint:
+      type: object
+      required: [timestamp, count, critical, high, medium, low]
+      properties:
+        timestamp:
+          type: string
+        count:
+          type: integer
+        critical:
+          type: integer
+        high:
+          type: integer
+        medium:
+          type: integer
+        low:
+          type: integer
+
+    TopAttackers:
+      type: object
+      required: [countries, ips, ports]
+      properties:
+        countries:
+          type: array
+          items:
+            $ref: "#/components/schemas/RankedItem"
+        ips:
+          type: array
+          items:
+            $ref: "#/components/schemas/RankedItem"
+        ports:
+          type: array
+          items:
+            $ref: "#/components/schemas/RankedItem"
+
+    RankedItem:
+      type: object
+      required: [label, count]
+      properties:
+        label:
+          type: string
+        count:
+          type: integer
+        flag:
+          type: ["string", "null"]
+
+    ProtocolStat:
+      type: object
+      required: [protocol, count, percentage]
+      properties:
+        protocol:
+          type: string
+        count:
+          type: integer
+        percentage:
+          type: number
+
+    SeverityStat:
+      type: object
+      required: [severity, count]
+      properties:
+        severity:
+          type: string
+        count:
+          type: integer
+
+    # Security Events
+    SecurityEvent:
+      type: object
+      required: [id, timestamp, source, eventType, srcIp, destIp, protocol, severity]
+      properties:
+        id:
+          type: integer
+        timestamp:
+          type: string
+          format: date-time
+        source:
+          type: string
+          enum: [suricata, wazuh, filebeat]
+        eventType:
+          type: string
+        srcIp:
+          type: ["string", "null"]
+        destIp:
+          type: ["string", "null"]
+        destPort:
+          type: ["integer", "null"]
+        protocol:
+          type: ["string", "null"]
+        severity:
+          type: string
+          enum: [critical, high, medium, low, info]
+        description:
+          type: ["string", "null"]
+        rawLog:
+          type: ["string", "null"]
+
+    # Alerts
+    Alert:
+      type: object
+      required: [id, title, severity, status, source, srcIp, createdAt]
+      properties:
+        id:
+          type: integer
+        title:
+          type: string
+        description:
+          type: ["string", "null"]
+        severity:
+          type: string
+          enum: [critical, high, medium, low]
+        status:
+          type: string
+          enum: [open, in_progress, closed, escalated]
+        source:
+          type: string
+          enum: [suricata, wazuh, filebeat, manual]
+        srcIp:
+          type: ["string", "null"]
+        destIp:
+          type: ["string", "null"]
+        destPort:
+          type: ["integer", "null"]
+        protocol:
+          type: ["string", "null"]
+        assignedTo:
+          type: ["integer", "null"]
+        assigneeName:
+          type: ["string", "null"]
+        incidentId:
+          type: ["integer", "null"]
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    AlertDetail:
+      allOf:
+        - $ref: "#/components/schemas/Alert"
+        - type: object
+          properties:
+            rawLog:
+              type: ["string", "null"]
+            relatedEvents:
+              type: array
+              items:
+                $ref: "#/components/schemas/SecurityEvent"
+            timeline:
+              type: array
+              items:
+                $ref: "#/components/schemas/TimelineEvent"
+
+    AlertUpdate:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [open, in_progress, closed, escalated]
+        assignedTo:
+          type: ["integer", "null"]
+        description:
+          type: string
+
+    AlertsPage:
+      type: object
+      required: [data, total, page, limit]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Alert"
+        total:
+          type: integer
+        page:
+          type: integer
+        limit:
+          type: integer
+
+    TimelineEvent:
+      type: object
+      required: [id, timestamp, action, description]
+      properties:
+        id:
+          type: integer
+        timestamp:
+          type: string
+          format: date-time
+        action:
+          type: string
+        description:
+          type: string
+        userId:
+          type: ["integer", "null"]
+        userName:
+          type: ["string", "null"]
+
+    # Incidents
+    Incident:
+      type: object
+      required: [id, incidentNumber, title, status, priority, createdAt]
+      properties:
+        id:
+          type: integer
+        incidentNumber:
+          type: string
+        title:
+          type: string
+        description:
+          type: ["string", "null"]
+        status:
+          type: string
+          enum: [open, investigating, contained, resolved, closed]
+        priority:
+          type: string
+          enum: [critical, high, medium, low]
+        assignedTo:
+          type: ["integer", "null"]
+        assigneeName:
+          type: ["string", "null"]
+        alertId:
+          type: ["integer", "null"]
+        resolution:
+          type: ["string", "null"]
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        resolvedAt:
+          type: ["string", "null"]
+          format: date-time
+
+    IncidentDetail:
+      allOf:
+        - $ref: "#/components/schemas/Incident"
+        - type: object
+          properties:
+            notes:
+              type: array
+              items:
+                $ref: "#/components/schemas/Note"
+            timeline:
+              type: array
+              items:
+                $ref: "#/components/schemas/TimelineEvent"
+            evidence:
+              type: array
+              items:
+                type: string
+            relatedAlerts:
+              type: array
+              items:
+                $ref: "#/components/schemas/Alert"
+
+    IncidentInput:
+      type: object
+      required: [title, priority]
+      properties:
+        title:
+          type: string
+        description:
+          type: string
+        priority:
+          type: string
+          enum: [critical, high, medium, low]
+        assignedTo:
+          type: ["integer", "null"]
+        alertId:
+          type: ["integer", "null"]
+
+    IncidentUpdate:
+      type: object
+      properties:
+        title:
+          type: string
+        description:
+          type: string
+        status:
+          type: string
+          enum: [open, investigating, contained, resolved, closed]
+        priority:
+          type: string
+          enum: [critical, high, medium, low]
+        assignedTo:
+          type: ["integer", "null"]
+        resolution:
+          type: string
+
+    IncidentsPage:
+      type: object
+      required: [data, total, page, limit]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Incident"
+        total:
+          type: integer
+        page:
+          type: integer
+        limit:
+          type: integer
+
+    NoteInput:
+      type: object
+      required: [content]
+      properties:
+        content:
+          type: string
+
+    Note:
+      type: object
+      required: [id, content, createdAt]
+      properties:
+        id:
+          type: integer
+        content:
+          type: string
+        authorId:
+          type: ["integer", "null"]
+        authorName:
+          type: ["string", "null"]
+        createdAt:
+          type: string
+          format: date-time
+
+    # Assets
+    Asset:
+      type: object
+      required: [id, hostname, ipAddress, status, riskScore, createdAt]
+      properties:
+        id:
+          type: integer
+        hostname:
+          type: string
+        ipAddress:
+          type: string
+        operatingSystem:
+          type: ["string", "null"]
+        status:
+          type: string
+          enum: [online, offline, at_risk]
+        riskScore:
+          type: integer
+          description: 0-100
+        agentInstalled:
+          type: boolean
+        openServices:
+          type: array
+          items:
+            type: string
+        lastSeen:
+          type: ["string", "null"]
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+
+    AssetInput:
+      type: object
+      required: [hostname, ipAddress]
+      properties:
+        hostname:
+          type: string
+        ipAddress:
+          type: string
+        operatingSystem:
+          type: string
+        agentInstalled:
+          type: boolean
+
+    AssetUpdate:
+      type: object
+      properties:
+        hostname:
+          type: string
+        ipAddress:
+          type: string
+        operatingSystem:
+          type: string
+        status:
+          type: string
+          enum: [online, offline, at_risk]
+        riskScore:
+          type: integer
+        agentInstalled:
+          type: boolean
+
+    AssetsPage:
+      type: object
+      required: [data, total, page, limit]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Asset"
+        total:
+          type: integer
+        page:
+          type: integer
+        limit:
+          type: integer
+
+    AssetsSummary:
+      type: object
+      required: [online, offline, atRisk, avgRiskScore]
+      properties:
+        online:
+          type: integer
+        offline:
+          type: integer
+        atRisk:
+          type: integer
+        avgRiskScore:
+          type: number
+
+    # Threat Intel
+    ThreatLookupInput:
+      type: object
+      required: [value, type]
+      properties:
+        value:
+          type: string
+        type:
+          type: string
+          enum: [ip, domain, hash, url]
+
+    ThreatIntelResult:
+      type: object
+      required: [value, type, riskLevel, sources]
+      properties:
+        value:
+          type: string
+        type:
+          type: string
+        riskLevel:
+          type: string
+          enum: [critical, high, medium, low, clean]
+        country:
+          type: ["string", "null"]
+        asn:
+          type: ["string", "null"]
+        reputation:
+          type: ["number", "null"]
+        isMalicious:
+          type: boolean
+        lastReported:
+          type: ["string", "null"]
+          format: date-time
+        tags:
+          type: array
+          items:
+            type: string
+        sources:
+          type: array
+          items:
+            $ref: "#/components/schemas/ThreatSource"
+
+    ThreatSource:
+      type: object
+      required: [name, riskLevel, details]
+      properties:
+        name:
+          type: string
+        riskLevel:
+          type: string
+        details:
+          type: string
+
+    Ioc:
+      type: object
+      required: [id, value, type, riskLevel, createdAt]
+      properties:
+        id:
+          type: integer
+        value:
+          type: string
+        type:
+          type: string
+          enum: [ip, domain, hash, url]
+        riskLevel:
+          type: string
+          enum: [critical, high, medium, low]
+        description:
+          type: ["string", "null"]
+        country:
+          type: ["string", "null"]
+        createdAt:
+          type: string
+          format: date-time
+
+    IocsPage:
+      type: object
+      required: [data, total, page, limit]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Ioc"
+        total:
+          type: integer
+        page:
+          type: integer
+        limit:
+          type: integer
+
+    # AI Assistant
+    AiChatInput:
+      type: object
+      required: [message]
+      properties:
+        message:
+          type: string
+        context:
+          type: ["string", "null"]
+          description: Optional context (alertId, incidentId, etc.)
+
+    AiChatResult:
+      type: object
+      required: [message, timestamp]
+      properties:
+        message:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+        suggestions:
+          type: array
+          items:
+            type: string
+
+    AiSummary:
+      type: object
+      required: [summary, attackType, severity, recommendedActions]
+      properties:
+        summary:
+          type: string
+        attackType:
+          type: string
+        severity:
+          type: string
+        mitreTactic:
+          type: ["string", "null"]
+        recommendedActions:
+          type: array
+          items:
+            type: string
+        isFalsePositive:
+          type: boolean
+
+    AiResponseSuggestion:
+      type: object
+      required: [actions, explanation]
+      properties:
+        actions:
+          type: array
+          items:
+            type: string
+        explanation:
+          type: string
+        priority:
+          type: string
+
+    # Response Actions
+    ResponseAction:
+      type: object
+      required: [id, name, description, category, requiresApproval, isHighRisk]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        category:
+          type: string
+          enum: [network, process, user, service, notification, incident]
+        requiresApproval:
+          type: boolean
+        isHighRisk:
+          type: boolean
+
+    ResponseActionInput:
+      type: object
+      required: [actionId, targetType, targetValue]
+      properties:
+        actionId:
+          type: string
+        targetType:
+          type: string
+        targetValue:
+          type: string
+        reason:
+          type: ["string", "null"]
+        incidentId:
+          type: ["integer", "null"]
+
+    ResponseActionResult:
+      type: object
+      required: [success, message, executedAt]
+      properties:
+        success:
+          type: boolean
+        message:
+          type: string
+        executedAt:
+          type: string
+          format: date-time
+        requiresApproval:
+          type: boolean
+
+    ResponseHistoryEntry:
+      type: object
+      required: [id, actionId, actionName, targetValue, success, executedAt]
+      properties:
+        id:
+          type: integer
+        actionId:
+          type: string
+        actionName:
+          type: string
+        targetValue:
+          type: string
+        success:
+          type: boolean
+        executedBy:
+          type: ["string", "null"]
+        reason:
+          type: ["string", "null"]
+        executedAt:
+          type: string
+          format: date-time
+
+    # Reports
+    Report:
+      type: object
+      required: [id, title, type, status, createdAt]
+      properties:
+        id:
+          type: integer
+        title:
+          type: string
+        type:
+          type: string
+          enum: [daily, weekly, monthly, incident, executive]
+        status:
+          type: string
+          enum: [generating, ready, failed]
+        fileUrl:
+          type: ["string", "null"]
+        createdBy:
+          type: ["integer", "null"]
+        createdAt:
+          type: string
+          format: date-time
+
+    ReportInput:
+      type: object
+      required: [type]
+      properties:
+        type:
+          type: string
+          enum: [daily, weekly, monthly, incident, executive]
+        incidentId:
+          type: ["integer", "null"]
+        dateFrom:
+          type: ["string", "null"]
+          format: date
+        dateTo:
+          type: ["string", "null"]
+          format: date
