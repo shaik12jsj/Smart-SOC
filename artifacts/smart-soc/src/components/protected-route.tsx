@@ -1,5 +1,5 @@
 import { ReactNode } from 'react';
-import { useLocation } from 'wouter';
+import { Redirect } from 'wouter';
 import { useAuth } from '@/contexts/auth-context';
 
 interface ProtectedRouteProps {
@@ -8,7 +8,6 @@ interface ProtectedRouteProps {
 
 export function ProtectedRoute({ children }: ProtectedRouteProps) {
   const { token, isLoading } = useAuth();
-  const [, setLocation] = useLocation();
 
   if (isLoading) {
     return (
@@ -19,8 +18,7 @@ export function ProtectedRoute({ children }: ProtectedRouteProps) {
   }
 
   if (!token) {
-    setLocation('/login');
-    return null;
+    return <Redirect to="/login" />;
   }
 
   return <>{children}</>;

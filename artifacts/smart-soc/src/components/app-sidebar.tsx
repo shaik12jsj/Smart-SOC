@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { Link, useRoute } from 'wouter';
 import {
   LayoutDashboard,
@@ -16,6 +15,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/contexts/auth-context';
+import { useSidebar } from '@/contexts/sidebar-context';
 import { useGetAlerts, useGetIncidents } from '@workspace/api-client-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -28,8 +28,46 @@ interface NavItem {
   adminOnly?: boolean;
 }
 
+// Each nav item must be its own component so useRoute is called at the top level
+function NavLink({ item, collapsed }: { item: NavItem; collapsed: boolean }) {
+  const href = item.path === '/dashboard' ? '/' : item.path;
+  const [isActive] = useRoute(item.path === '/dashboard' ? '/' : item.path);
+  const Icon = item.icon;
+
+  return (
+    <li>
+      <Link
+        href={href}
+        className={cn(
+          'flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-colors',
+          'hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
+          isActive
+            ? 'bg-sidebar-accent text-sidebar-accent-foreground border-l-2 border-primary'
+            : 'text-sidebar-foreground'
+        )}
+        data-testid={`link-nav-${item.path.replace(/\//g, '-')}`}
+      >
+        <Icon className={cn('flex-shrink-0', collapsed ? 'w-5 h-5' : 'w-4 h-4')} />
+        {!collapsed && (
+          <>
+            <span className="flex-1">{item.label}</span>
+            {item.badge !== undefined && item.badge > 0 && (
+              <Badge
+                variant="secondary"
+                className="ml-auto bg-primary text-primary-foreground text-xs px-1.5 py-0"
+              >
+                {item.badge}
+              </Badge>
+            )}
+          </>
+        )}
+      </Link>
+    </li>
+  );
+}
+
 export function AppSidebar() {
-  const [collapsed, setCollapsed] = useState(false);
+  const { collapsed, setCollapsed } = useSidebar();
   const { user } = useAuth();
 
   const { data: alertsData } = useGetAlerts({ status: 'open' });
@@ -58,7 +96,7 @@ export function AppSidebar() {
   return (
     <aside
       className={cn(
-        'fixed left-0 top-0 h-screen bg-sidebar border-r border-sidebar-border flex flex-col transition-all z-40',
+        'fixed left-0 top-0 h-screen bg-sidebar border-r border-sidebar-border flex flex-col transition-all duration-200 z-40',
         collapsed ? 'w-16' : 'w-60'
       )}
       data-testid="sidebar"
@@ -76,7 +114,7 @@ export function AppSidebar() {
           variant="ghost"
           size="icon"
           onClick={() => setCollapsed(!collapsed)}
-          className="hover:bg-sidebar-accent"
+          className={cn('hover:bg-sidebar-accent', collapsed && 'mx-auto')}
           data-testid="button-toggle-sidebar"
         >
           {collapsed ? (
@@ -89,41 +127,9 @@ export function AppSidebar() {
 
       <nav className="flex-1 overflow-y-auto py-4">
         <ul className="space-y-1 px-2">
-          {filteredItems.map((item) => {
-            const [isActive] = useRoute(item.path === '/dashboard' ? '/' : item.path);
-            const Icon = item.icon;
-
-            return (
-              <li key={item.path}>
-                <Link
-                  href={item.path === '/dashboard' ? '/' : item.path}
-                  className={cn(
-                    'flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-colors',
-                    'hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
-                    isActive
-                      ? 'bg-sidebar-accent text-sidebar-accent-foreground border-l-2 border-primary'
-                      : 'text-sidebar-foreground'
-                  )}
-                  data-testid={`link-nav-${item.path.replace(/\//g, '-')}`}
-                >
-                  <Icon className={cn('flex-shrink-0', collapsed ? 'w-5 h-5' : 'w-4 h-4')} />
-                  {!collapsed && (
-                    <>
-                      <span className="flex-1">{item.label}</span>
-                      {item.badge !== undefined && item.badge > 0 && (
-                        <Badge
-                          variant="secondary"
-                          className="ml-auto bg-primary text-primary-foreground text-xs px-1.5 py-0"
-                        >
-                          {item.badge}
-                        </Badge>
-                      )}
-                    </>
-                  )}
-                </Link>
-              </li>
-            );
-          })}
+          {filteredItems.map((item) => (
+            <NavLink key={item.path} item={item} collapsed={collapsed} />
+          ))}
         </ul>
       </nav>
     </aside>
