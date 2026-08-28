@@ -38,8 +38,12 @@ export default function LoginPage() {
       <Card className="w-full max-w-md border-card-border bg-card">
         <CardHeader className="text-center space-y-4">
           <div className="flex justify-center">
-            <div className="w-16 h-16 bg-primary rounded-lg flex items-center justify-center">
-              <ShieldAlert className="w-10 h-10 text-primary-foreground" />
+            <div className="w-16 h-16 rounded-lg overflow-hidden flex items-center justify-center">
+              <img
+                src="/favicon.png"
+                alt="Smart SOC"
+                className="w-full h-full object-cover"
+              />
             </div>
           </div>
           <div>
