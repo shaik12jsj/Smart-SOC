@@ -223,3 +223,4 @@ export function MarkdownMessage({ content }: MarkdownMessageProps) {
 
   return <div className="space-y-1">{blocks}</div>;
 }
+

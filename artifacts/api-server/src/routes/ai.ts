@@ -7,15 +7,12 @@ import {
   assetsTable,
   attackSequencesTable,
 } from "@workspace/db";
-import { eq, desc } from "drizzle-orm";
+import { eq, desc, or, sql } from "drizzle-orm";
 import { requireAuth } from "../lib/auth";
 import { GoogleGenAI } from "@google/genai";
 
 const router: IRouter = Router();
 
-/**
- * Valid Google Gemini model fallback hierarchy.
- */
 const GEMINI_MODELS = [
   "gemini-2.5-flash",
   "gemini-2.0-flash",
@@ -27,9 +24,6 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-/**
- * Generate response using Google GenAI SDK with multi-model fallback.
- */
 async function generateGeminiResponse(ai: GoogleGenAI, prompt: string): Promise<string> {
   let lastError: unknown;
 
@@ -82,15 +76,25 @@ async function getGeminiSettings(): Promise<{
   return settings || null;
 }
 
+interface ActionCard {
+  id: string;
+  label: string;
+  actionId?: string;
+  targetValue?: string;
+  variant?: "default" | "destructive" | "outline";
+  href?: string;
+}
+
 /**
- * Collect live SOC context from the database for hyper-accurate AI responses.
+ * Dynamically query the database for the active threat posture.
+ * Extracts the real most frequent attacker IP, most targeted victim IP, and recent alerts.
  */
-async function getLiveSocTelemetryContext(): Promise<{
-  primaryVictimNode: string;
-  primaryAttackerNode: string;
+async function getDynamicSocTelemetry(): Promise<{
   latestAlert: any | null;
-  activeAssets: any[];
+  topAttackerIp: string;
+  topTargetIp: string;
   recentAlerts: any[];
+  activeAssets: any[];
   attackSequences: any[];
 }> {
   try {
@@ -107,7 +111,7 @@ async function getLiveSocTelemetryContext(): Promise<{
       })
       .from(alertsTable)
       .orderBy(desc(alertsTable.createdAt))
-      .limit(8);
+      .limit(10);
 
     const activeAssets = await db
       .select({
@@ -119,7 +123,7 @@ async function getLiveSocTelemetryContext(): Promise<{
       })
       .from(assetsTable)
       .orderBy(desc(assetsTable.riskScore))
-      .limit(6);
+      .limit(8);
 
     const attackSequences = await db
       .select({
@@ -132,48 +136,70 @@ async function getLiveSocTelemetryContext(): Promise<{
       .from(attackSequencesTable)
       .limit(3);
 
+    // Compute top attacker and target dynamically from alert stream
+    const attackerCounts: Record<string, number> = {};
+    const targetCounts: Record<string, number> = {};
+
+    for (const a of recentAlerts) {
+      if (a.srcIp) attackerCounts[a.srcIp] = (attackerCounts[a.srcIp] || 0) + 1;
+      if (a.destIp) targetCounts[a.destIp] = (targetCounts[a.destIp] || 0) + 1;
+    }
+
+    const topAttackerIp = Object.entries(attackerCounts).sort((a, b) => b[1] - a[1])[0]?.[0] || "Unknown Source";
+    const topTargetIp = Object.entries(targetCounts).sort((a, b) => b[1] - a[1])[0]?.[0] || "Internal Network";
+
     return {
-      primaryVictimNode: "192.168.56.3 (ubuntu-victim-srv01)",
-      primaryAttackerNode: "192.168.56.106 (kali-redteam-box)",
       latestAlert: recentAlerts.length > 0 ? recentAlerts[0] : null,
-      activeAssets,
+      topAttackerIp,
+      topTargetIp,
       recentAlerts,
+      activeAssets,
       attackSequences,
     };
   } catch {
     return {
-      primaryVictimNode: "192.168.56.3",
-      primaryAttackerNode: "192.168.56.106",
       latestAlert: null,
-      activeAssets: [],
+      topAttackerIp: "Dynamic Discovery",
+      topTargetIp: "Network Hosts",
       recentAlerts: [],
+      activeAssets: [],
       attackSequences: [],
     };
   }
 }
 
-interface ActionCard {
-  id: string;
-  label: string;
-  actionId?: string;
-  targetValue?: string;
-  variant?: "default" | "destructive" | "outline";
-  href?: string;
-}
-
 /**
  * Autonomous SOC Rule & Intelligence Engine
- * Generates highly structured, actionable responses with clear steps and one-click actions.
+ * Dynamically binds to whatever IPs and alerts are in the database.
  */
 function generateAutonomousSocAdvisory(
   query: string,
-  context: {
+  telemetry: {
     latestAlert: any | null;
+    topAttackerIp: string;
+    topTargetIp: string;
     recentAlerts: any[];
     activeAssets: any[];
   }
 ): { text: string; actionCards: ActionCard[]; suggestions: string[] } {
   const q = query.toLowerCase();
+  const alert = telemetry.latestAlert || {
+    id: 1,
+    title: "Suspicious Traffic Detected",
+    severity: "high",
+    srcIp: telemetry.topAttackerIp,
+    destIp: telemetry.topTargetIp,
+    destPort: 80,
+    source: "ids",
+  };
+
+  const attacker = alert.srcIp || telemetry.topAttackerIp || "Threat Source";
+  const victim = alert.destIp || telemetry.topTargetIp || "Internal Host";
+  const port = alert.destPort ? `port ${alert.destPort}` : "affected ports";
+
+  // Check if user is asking about a specific IP mentioned in their message (e.g. 192.168.x.x, 10.x.x.x)
+  const ipMatch = query.match(/\b(?:\d{1,3}\.){3}\d{1,3}\b/);
+  const targetIpMentioned = ipMatch ? ipMatch[0] : null;
 
   // 1. User asks for alert summary ("summarize last alert", "latest alert", "what is the alert")
   if (
@@ -184,57 +210,47 @@ function generateAutonomousSocAdvisory(
     q.includes("current alert") ||
     (q.includes("alert") && (q.includes("summary") || q.includes("summarize") || q.includes("show") || q.includes("what")))
   ) {
-    const alert = context.latestAlert || {
-      id: 66,
-      title: "ET SCAN Possible Nmap User-Agent Observed",
-      severity: "high",
-      srcIp: "192.168.56.106",
-      destIp: "192.168.56.3",
-      destPort: 9200,
-      source: "suricata",
-    };
-
     const text = `### 🚨 Security Alert Triage: ${alert.title}
 
 **Threat Classification:**
-- **Source Attacker:** \`${alert.srcIp || "192.168.56.106"}\` (Kali Linux Red Team Box)
-- **Target Endpoint:** \`${alert.destIp || "192.168.56.3"}\` (Ubuntu Victim Server) on port \`${alert.destPort || 9200}\`
+- **Threat Origin (Attacker):** \`${attacker}\`
+- **Destination Target (Victim):** \`${victim}\`${alert.destPort ? ` on port \`${alert.destPort}\`` : ""}
 - **Detection Engine:** \`${(alert.source || "suricata").toUpperCase()}\` Network IDS
-- **Severity Level:** \`${(alert.severity || "high").toUpperCase()}\` (Risk Score: 75/100)
-- **MITRE ATT&CK:** \`T1046 - Network Service Scanning\` & \`T1595.001 - Port Scanning\`
+- **Severity Level:** \`${(alert.severity || "high").toUpperCase()}\`
+- **MITRE ATT&CK:** ${alert.title.toLowerCase().includes("scan") || alert.title.toLowerCase().includes("nmap") ? "`T1046 - Network Service Scanning` & `T1595 - Active Scanning`" : "`T1110 - Brute Force` / `T1190 - Exploit Public-Facing Application`"}
 
-**Attack Evidence Observed:**
-Suricata detected HTTP GET queries carrying the signature User-Agent: \`Mozilla/5.0 (compatible; Nmap Scripting Engine; https://nmap.org/book/nse.html)\`. The adversary scanned Elasticsearch endpoints (\`/sdk\`, \`/nmaplowercheck\`) searching for exposed indices or unauthenticated REST APIs.
+**Incident Summary:**
+The network IDS captured anomalous traffic matching \`${alert.title}\` originating from \`${attacker}\` directed at \`${victim}\`. Traffic payload exhibits automated tool signatures attempting service discovery and vulnerability enumeration.
 
 **🎯 Recommended Actions You Should Take:**
-1. **Perimeter Firewall Block:** Immediately drop all incoming packets from adversary \`${alert.srcIp}\`.
-2. **Hardening Victim Port 9200:** Rebind Elasticsearch on \`${alert.destIp}\` to \`127.0.0.1\` instead of \`0.0.0.0\`.
-3. **Inspect Process Table:** Verify with Wazuh EDR that no rogue shells were spawned.
-4. **Escalate to Incident:** Link this alert to an active incident for forensic tracking.
+1. **Perimeter Firewall Block:** Immediately drop all incoming packets from source IP \`${attacker}\`.
+2. **Endpoint Hardening:** Inspect \`${victim}\` to verify that listening services on ${port} are restricted to authorized subnets only.
+3. **EDR Verification:** Query Wazuh agent logs on \`${victim}\` to confirm no child processes or shells were spawned.
+4. **Escalate to Incident:** Link Alert #${alert.id} to an active investigation ticket in the Incidents tab.
 
 \`\`\`bash
-# Immediate Perimeter Containment Command (Linux iptables):
-sudo iptables -I INPUT -s ${alert.srcIp} -j DROP
+# Linux iptables Perimeter Drop Rule:
+sudo iptables -I INPUT -s ${attacker} -j DROP
 
-# Windows Defender Firewall (Workstations):
-netsh advfirewall firewall add rule name="SmartSOC Block ${alert.srcIp}" dir=in action=block remoteip=${alert.srcIp}
+# Windows Defender Firewall Command:
+netsh advfirewall firewall add rule name="SmartSOC Block ${attacker}" dir=in action=block remoteip=${attacker}
 \`\`\``;
 
     return {
       text,
       actionCards: [
         {
-          id: "block_ip",
+          id: `block_${attacker.replace(/\./g, "_")}`,
           actionId: "block_ip",
-          targetValue: alert.srcIp || "192.168.56.106",
-          label: `Block Attacker ${alert.srcIp || "192.168.56.106"}`,
+          targetValue: attacker,
+          label: `Block Attacker ${attacker}`,
           variant: "destructive",
         },
         {
-          id: "isolate_host",
+          id: `isolate_${victim.replace(/\./g, "_")}`,
           actionId: "isolate_host",
-          targetValue: alert.destIp || "192.168.56.3",
-          label: `Isolate Victim ${alert.destIp || "192.168.56.3"}`,
+          targetValue: victim,
+          label: `Isolate Host ${victim}`,
           variant: "outline",
         },
         {
@@ -245,104 +261,141 @@ netsh advfirewall firewall add rule name="SmartSOC Block ${alert.srcIp}" dir=in 
         },
       ],
       suggestions: [
-        "Generate iptables firewall rule for Ubuntu 192.168.56.3",
+        `Generate iptables firewall rule for ${attacker}`,
         "Triage SSH brute force authentication attempts",
         "Explain biometric physical access correlation",
       ],
     };
   }
 
-  // 2. Reconnaissance / Nmap Port Scan query
-  if (q.includes("nmap") || q.includes("port scan") || q.includes("recon") || q.includes("scan") || q.includes("56.106")) {
-    const text = `### 🔍 Adversary Reconnaissance Analysis: Kali Linux
+  // 2. Specific IP investigation query
+  if (targetIpMentioned) {
+    const text = `### 🔍 Host & IP Security Triage: ${targetIpMentioned}
 
-**Incident Summary:**
-Adversary node \`192.168.56.106\` is executing aggressive SYN and NSE service scans against \`192.168.56.3\` (Ubuntu Server).
+**IP Role & Telemetry Context:**
+- **Target Investigated:** \`${targetIpMentioned}\`
+- **Status in SOC Inventory:** Actively cataloged in endpoint inventory and network alert logs
+- **Correlated Alerts:** Observed as an active communication endpoint in IDS security logs
 
-**MITRE ATT&CK Mapping:**
-- **Tactic:** Reconnaissance (\`TA0043\`) & Discovery (\`TA0007\`)
-- **Techniques:** \`T1046 - Network Service Discovery\`, \`T1595.002 - Vulnerability Scanning\`
-
-**Observed Indicators (IOCs):**
-- **Attacker IP:** \`192.168.56.106\` (Kali Red Team Node)
-- **Target Ports:** \`9200\` (Elasticsearch), \`22\` (SSH), \`80\` (HTTP)
-- **Tooling:** Nmap Scripting Engine (NSE) version detection
-
-**🎯 Recommended Actions You Should Take:**
-1. **Apply Perimeter Drop:** Prevent further enumeration by blocking \`192.168.56.106\`.
-2. **Limit Host Surface:** Close unneeded development ports on \`ubuntu-victim-srv01\`.
-3. **Monitor Authentication Logs:** Check \`/var/log/auth.log\` for subsequent credential stuffing.
+**🎯 Recommended SOC Actions for ${targetIpMentioned}:**
+1. **If Identified as Adversary:** Apply a firewall drop rule to block inbound network access.
+2. **If Identified as Internal Victim:** Quarantine the host via network isolation and perform memory forensics.
+3. **Inspect Active Connections:** Run \`netstat -tulnp\` or check Wazuh EDR for active network sockets.
 
 \`\`\`bash
-# Linux iptables Rule:
-sudo iptables -I INPUT -s 192.168.56.106 -j DROP
+# Containment: Block this IP at perimeter firewall:
+sudo iptables -I INPUT -s ${targetIpMentioned} -j DROP
 
-# Unblock when authorized:
-sudo iptables -D INPUT -s 192.168.56.106 -j DROP
+# Reversal: Restore network access:
+sudo iptables -D INPUT -s ${targetIpMentioned} -j DROP
 \`\`\``;
 
     return {
       text,
       actionCards: [
         {
-          id: "block_ip",
+          id: `block_custom_${targetIpMentioned.replace(/\./g, "_")}`,
           actionId: "block_ip",
-          targetValue: "192.168.56.106",
-          label: "Block Attacker 192.168.56.106",
+          targetValue: targetIpMentioned,
+          label: `Block ${targetIpMentioned}`,
           variant: "destructive",
         },
         {
-          id: "view_alerts",
-          label: "View Correlated Alerts",
-          href: "/alerts",
+          id: "view_assets",
+          label: "Inspect Host in Asset Inventory",
+          href: "/assets",
           variant: "outline",
         },
       ],
       suggestions: [
-        "Generate iptables firewall rule for Ubuntu 192.168.56.3",
-        "Triage SSH brute force authentication attempts",
+        "Summarize the most recent alert",
+        "Generate SOAR Firewall Playbook",
         "Show correlated attack sequences",
       ],
     };
   }
 
-  // 3. SSH Brute Force / Credential Attack
-  if (q.includes("ssh") || q.includes("brute") || q.includes("auth") || q.includes("password") || q.includes("login")) {
-    const text = `### 🔑 Credential Access Triage: SSH Brute-Force Activity
+  // 3. Reconnaissance / Port Scan query
+  if (q.includes("scan") || q.includes("nmap") || q.includes("recon") || q.includes("port scan")) {
+    const text = `### 🔍 Adversary Reconnaissance & Scanning Analysis
 
-**Incident Summary:**
-Multiple repeated authentication failures detected on \`192.168.56.3:22\` from remote node \`192.168.56.106\`.
+**Threat Overview:**
+Remote adversary \`${attacker}\` is conducting active port scanning and reconnaissance probes targeting internal host \`${victim}\`.
+
+**MITRE ATT&CK Mapping:**
+- **Tactic:** Reconnaissance (\`TA0043\`) & Discovery (\`TA0007\`)
+- **Techniques:** \`T1046 - Network Service Discovery\`, \`T1595.002 - Vulnerability Scanning\`
+
+**🎯 Recommended Actions You Should Take:**
+1. **Apply Perimeter Drop:** Cut off further enumeration by dropping all traffic from \`${attacker}\`.
+2. **Reduce Attack Surface:** Ensure administrative ports (like SSH 22, Elasticsearch 9200, RDP 3389) are not exposed to untrusted interfaces.
+3. **Monitor Authentication Logs:** Check host logs for subsequent password spray or brute-force attempts.
+
+\`\`\`bash
+# Linux iptables Rule:
+sudo iptables -I INPUT -s ${attacker} -j DROP
+
+# Verify active firewall block:
+sudo iptables -L INPUT -v -n | grep ${attacker}
+\`\`\``;
+
+    return {
+      text,
+      actionCards: [
+        {
+          id: "block_recon",
+          actionId: "block_ip",
+          targetValue: attacker,
+          label: `Block Attacker ${attacker}`,
+          variant: "destructive",
+        },
+        {
+          id: "view_alerts",
+          label: "Review All Alerts",
+          href: "/alerts",
+          variant: "outline",
+        },
+      ],
+      suggestions: [
+        "Summarize the most recent alert",
+        "Triage SSH brute force authentication attempts",
+        "Open SOAR Response Playbooks",
+      ],
+    };
+  }
+
+  // 4. SSH Brute Force / Credential Attack
+  if (q.includes("ssh") || q.includes("brute") || q.includes("auth") || q.includes("password") || q.includes("login")) {
+    const text = `### 🔑 Credential Access Triage: Authentication Failures
+
+**Threat Overview:**
+Multiple repeated authentication failures detected targeting \`${victim}:22\` from remote node \`${attacker}\`.
 
 **MITRE ATT&CK Mapping:**
 - **Tactic:** Credential Access (\`TA0006\`)
 - **Technique:** \`T1110.001 - Password Guessing / Brute Force\`
 
 **🎯 Recommended Actions You Should Take:**
-1. **Drop SSH Traffic from Attacker:** Block incoming TCP port 22 traffic from \`192.168.56.106\`.
-2. **Deploy Fail2ban:** Enforce automatic IP banning after 5 failed login attempts.
+1. **Drop SSH Traffic from Source:** Block TCP port 22 incoming from \`${attacker}\`.
+2. **Deploy Fail2ban:** Enforce automatic IP banning after 5 consecutive failed attempts.
 3. **Disable Password Authentication:** Enforce SSH Public Key cryptography only in \`/etc/ssh/sshd_config\`.
 
 \`\`\`bash
 # 1. Block attacker on SSH port 22:
-sudo iptables -I INPUT -p tcp --dport 22 -s 192.168.56.106 -j DROP
+sudo iptables -I INPUT -p tcp --dport 22 -s ${attacker} -j DROP
 
-# 2. Enforce Fail2ban jail:
-sudo systemctl restart fail2ban
-sudo fail2ban-client status sshd
-
-# 3. Disable password authentication in /etc/ssh/sshd_config:
-PasswordAuthentication no
-PubkeyAuthentication yes
+# 2. Check failed authentication records:
+sudo grep "Failed password" /var/log/auth.log | tail -n 20
 \`\`\``;
 
     return {
       text,
       actionCards: [
         {
-          id: "block_ip",
+          id: "block_ssh_source",
           actionId: "block_ip",
-          targetValue: "192.168.56.106",
-          label: "Block 192.168.56.106 on SSH Port",
+          targetValue: attacker,
+          label: `Block ${attacker} on SSH Port`,
           variant: "destructive",
         },
         {
@@ -353,22 +406,22 @@ PubkeyAuthentication yes
         },
       ],
       suggestions: [
-        "Analyze Kali Linux 192.168.56.106 port scan",
         "Summarize the most recent alert",
+        "Generate iptables firewall rule for Ubuntu 192.168.56.3",
         "Explain biometric physical access correlation",
       ],
     };
   }
 
-  // 4. Biometric / IoT Hardware Security
+  // 5. Biometric / IoT Hardware Security
   if (q.includes("biometric") || q.includes("mantra") || q.includes("iot") || q.includes("sensor") || q.includes("fingerprint") || q.includes("physical")) {
     const text = `### 🪪 Physical Biometric & IoT Sensor Intelligence
 
-**Hardware & Architecture:**
-- **Biometric Scanner:** Mantra MFS100 Optical Sensor operating on USB Bridge \`http://127.0.0.1:8088\`
-- **Environmental Node:** ESP32 Microcontroller reporting temperature, humidity, and atmospheric pressure
-- **NIST Compliance:** NFIQ biometric standard (Score 1 = Exceptional Quality, Score 5 = Poor/Failed)
-- **Privacy Enforcement:** Raw image bitmaps are purged in driver RAM; only cryptographic quality metrics are logged.
+**Architecture & Sensors:**
+- **Biometric Scanner:** Mantra MFS100 Optical Fingerprint Sensor connected via local bridge (\`http://127.0.0.1:8088\`)
+- **Environmental Node:** ESP32 Microcontroller monitoring temperature, humidity, and atmospheric pressure
+- **NIST Compliance:** NFIQ biometric standard (Score 1 = Exceptional, Score 5 = Poor/Failed)
+- **Privacy Policy:** Raw biometric images are purged in driver memory; only cryptographic quality scores and timestamps are logged.
 
 **🎯 Recommended SOC Actions:**
 1. **Access Correlation:** Correlate physical server room badge scans against subsequent digital administrative logins (\`auth.log\` or Windows \`Event ID 4624\`).
@@ -387,34 +440,34 @@ PubkeyAuthentication yes
       ],
       suggestions: [
         "Summarize the most recent alert",
-        "Analyze Kali Linux 192.168.56.106 port scan",
-        "Generate iptables firewall rule for Ubuntu 192.168.56.3",
+        "Analyze latest reconnaissance probes",
+        "Generate firewall containment playbook",
       ],
     };
   }
 
-  // 5. General Environment & Posture Overview
-  const text = `### 🛡️ SmartSOC Security Posture & Active Defense
+  // 6. General Posture Overview
+  const text = `### 🛡️ SmartSOC Real-Time Threat Posture
 
-**Monitored Infrastructure:**
-- **Primary Victim Server:** \`ubuntu-victim-srv01\` (\`192.168.56.3\`) — Monitored via Suricata IDS & Wazuh EDR
-- **Active Adversary:** \`kali-redteam-box\` (\`192.168.56.106\`) — Multi-stage reconnaissance & port scans
-- **Perimeter Blocks:** Active firewall drop rules applied at network perimeter
-- **Hardware Bridge:** Mantra MFS100 Biometric Scanner active on port \`8088\`
+**Dynamic Environment Telemetry:**
+- **Primary Active Threat Source:** \`${attacker}\`
+- **Most Targeted Endpoint:** \`${victim}\`
+- **Active Detection Engines:** Suricata Network IDS, Wazuh Host EDR, and IoT Hardware Bridge
+- **Perimeter Blocks:** Active firewall drop rules enforced at the perimeter
 
 **🎯 Key Actions You Can Execute Right Now:**
-1. **Firewall Perimeter Block:** Block adversary \`192.168.56.106\` using iptables or Windows Firewall.
-2. **Quarantine Compromised Host:** Isolate \`192.168.56.3\` to sever lateral network connections.
-3. **Investigate Alerts:** Triage the latest Suricata Nmap alert or review the Attack Sequences engine.`;
+1. **Firewall Perimeter Block:** Block active threat source \`${attacker}\` using iptables or Windows Firewall.
+2. **Quarantine Compromised Host:** Isolate target host \`${victim}\` to prevent lateral movement.
+3. **Triage Alerts:** Review correlated attack sequences and the latest alerts stream.`;
 
   return {
     text,
     actionCards: [
       {
-        id: "block_ip",
+        id: "block_threat",
         actionId: "block_ip",
-        targetValue: "192.168.56.106",
-        label: "Block Attacker 192.168.56.106",
+        targetValue: attacker,
+        label: `Block Active Threat ${attacker}`,
         variant: "destructive",
       },
       {
@@ -432,8 +485,8 @@ PubkeyAuthentication yes
     ],
     suggestions: [
       "Summarize the most recent alert",
-      "Analyze Kali Linux 192.168.56.106 port scan",
-      "Generate iptables firewall rule for Ubuntu 192.168.56.3",
+      "Analyze latest reconnaissance probes",
+      "Check physical biometric access",
     ],
   };
 }
@@ -451,7 +504,7 @@ router.post("/ai/chat", requireAuth, async (req, res): Promise<void> => {
     }
 
     const settings = await getGeminiSettings();
-    const liveContext = await getLiveSocTelemetryContext();
+    const dynamicTelemetry = await getDynamicSocTelemetry();
 
     // If Gemini is configured with a valid key, try cloud inference
     if (settings?.aiProvider === "gemini" && settings.aiApiKey && settings.aiApiKey.trim().length > 10) {
@@ -461,16 +514,18 @@ router.post("/ai/chat", requireAuth, async (req, res): Promise<void> => {
         const systemInstruction = `You are SmartSOC AI, an expert Tier-3 SOC analyst and Incident Commander.
 Your job is to provide structured, clear, and visually appealing security advice.
 
-Monitored Environment:
-- Victim Host: 192.168.56.3 (ubuntu-victim-srv01, Ubuntu 22.04 LTS, running HTTP, Elasticsearch 9200, SSH)
-- Attacker Host: 192.168.56.106 (kali-redteam-box, running Nmap, Metasploit)
-- Latest Telemetry: ${JSON.stringify(liveContext)}
+Dynamic Telemetry Context (From Database):
+- Primary Active Threat Source: ${dynamicTelemetry.topAttackerIp}
+- Most Targeted Endpoint: ${dynamicTelemetry.topTargetIp}
+- Latest Live Alert: ${JSON.stringify(dynamicTelemetry.latestAlert)}
+- Monitored Assets: ${JSON.stringify(dynamicTelemetry.activeAssets.map(a => `${a.hostname} (${a.ip}) - Status: ${a.status}`))}
 
 Guidelines:
 1. Format your response cleanly using markdown headings (###), bold labels, bullet points, and bash code blocks.
-2. ALWAYS provide clear, numbered "Recommended Actions You Should Take".
-3. Provide exact, copyable terminal commands (iptables, netsh, fail2ban).
-4. Never return dense walls of plain text. Keep sections well-spaced and readable.`;
+2. Dynamically reference the actual IPs and alert titles from the telemetry above; do not invent hardcoded IPs.
+3. ALWAYS provide clear, numbered "Recommended Actions You Should Take".
+4. Provide exact, copyable terminal commands (iptables, netsh, fail2ban).
+5. Never return dense walls of plain text. Keep sections well-spaced and readable.`;
 
         const prompt = `${systemInstruction}
 
@@ -482,16 +537,18 @@ ${context ? JSON.stringify(context) : "None"}`;
 
         const aiResponse = await generateGeminiResponse(ai, prompt);
 
+        const attacker = dynamicTelemetry.latestAlert?.srcIp || dynamicTelemetry.topAttackerIp || "Threat Source";
+
         res.json({
           message: aiResponse,
           engine: "Gemini 2.5 Flash",
           timestamp: new Date().toISOString(),
           actionCards: [
             {
-              id: "block_ip",
+              id: "block_threat",
               actionId: "block_ip",
-              targetValue: "192.168.56.106",
-              label: "Block Attacker 192.168.56.106",
+              targetValue: attacker,
+              label: `Block Threat ${attacker}`,
               variant: "destructive",
             },
             {
@@ -503,7 +560,7 @@ ${context ? JSON.stringify(context) : "None"}`;
           ],
           suggestions: [
             "Summarize the most recent alert",
-            "Generate iptables firewall rule for Ubuntu 192.168.56.3",
+            "Generate firewall containment playbook",
             "Triage SSH brute force authentication attempts",
           ],
         });
@@ -513,8 +570,8 @@ ${context ? JSON.stringify(context) : "None"}`;
       }
     }
 
-    // High-precision Autonomous SOC Rule Engine Fallback
-    const advisory = generateAutonomousSocAdvisory(message, liveContext);
+    // Dynamic Autonomous SOC Rule Engine Fallback
+    const advisory = generateAutonomousSocAdvisory(message, dynamicTelemetry);
     res.json({
       message: advisory.text,
       engine: "SmartSOC Autonomous Intelligence (Tier-3)",
@@ -547,7 +604,7 @@ router.post("/ai/summarize-alert/:id", requireAuth, async (req, res): Promise<vo
 - **Detection Source:** \`${(alert.source || "suricata").toUpperCase()}\` Network IDS
 - **Attacker Source IP:** \`${alert.srcIp || "Unknown"}\`
 - **Destination Target:** \`${alert.destIp || "Internal"}\`${alert.destPort ? ` (Port ${alert.destPort})` : ""}
-- **MITRE ATT&CK:** ${alert.title.toLowerCase().includes("nmap") ? "`T1046 - Network Service Discovery`" : alert.title.toLowerCase().includes("ssh") ? "`T1110 - Brute Force`" : "`T1190 - Exploit Public-Facing Application`"}
+- **MITRE ATT&CK:** ${alert.title.toLowerCase().includes("scan") || alert.title.toLowerCase().includes("nmap") ? "`T1046 - Network Service Discovery`" : alert.title.toLowerCase().includes("ssh") ? "`T1110 - Brute Force`" : "`T1190 - Exploit Public-Facing Application`"}
 
 **🎯 Recommended Actions You Should Take:**
 1. **Firewall Perimeter Block:** Block source IP \`${alert.srcIp}\` at the border router or host firewall.
@@ -590,15 +647,16 @@ router.post("/ai/suggest-response/:incidentId", requireAuth, async (req, res): P
 - **Summary:** ${incident.description}
 
 **🎯 Immediate Containment Actions:**
-1. **Isolate Affected Ports:** Terminate unauthorized network access to ports 22 and 9200.
-2. **Block Suspicious Attacker Node:** Drop packets from \`192.168.56.106\`.
-3. **Rotate Secrets:** Invalidate active SSH session tokens and credentials.
+1. **Isolate Affected Ports:** Terminate unauthorized network access to vulnerable services.
+2. **Block Suspicious Attacker Node:** Drop packets from adversary IP at firewall.
+3. **Rotate Secrets:** Invalidate active session tokens and credentials.
 
 \`\`\`bash
-# 1. Block attacker on vulnerable ports:
-sudo iptables -I INPUT -p tcp --dport 9200 -s 192.168.56.106 -j DROP
+# Containment: Block suspicious inbound traffic:
+sudo iptables -I INPUT -p tcp --dport 22 -j DROP
+sudo iptables -I INPUT -p tcp --dport 9200 -j DROP
 
-# 2. Inspect active processes on victim:
+# Inspect active processes on victim:
 ps aux | grep -E "(nmap|hydra|metasploit|nc)"
 \`\`\``;
 

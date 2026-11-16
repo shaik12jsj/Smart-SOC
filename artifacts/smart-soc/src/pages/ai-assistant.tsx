@@ -18,6 +18,7 @@ import {
   ExternalLink,
   Lock,
   ArrowRight,
+  Activity,
 } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -56,37 +57,36 @@ export default function AiAssistantPage() {
     {
       id: 'welcome',
       role: 'assistant',
-      content: `### 🛡️ Welcome to SmartSOC AI Command Assistant
+      content: `### 🛡️ SmartSOC AI Security Operations Assistant
 
-I am your autonomous SOC Tier-3 intelligence assistant, powered by Google Gemini and the SmartSOC Threat Correlation Engine.
+I am your autonomous SOC Tier-3 co-pilot, monitoring security events across your network endpoints, servers, and connected physical biometric devices.
 
-**Monitored Lab Posture:**
-- **Primary Victim Server:** \`ubuntu-victim-srv01\` (\`192.168.56.3\`) — Monitored via Suricata IDS & Wazuh EDR
-- **Active Adversary:** \`kali-redteam-box\` (\`192.168.56.106\`) — Active port scanning on port 9200
-- **Biometric Hardware:** Mantra MFS100 Optical Fingerprint Bridge active on \`127.0.0.1:8088\`
+**Active SOC Threat Posture:**
+- **Integrated Sensors:** Suricata Network IDS, Wazuh Host EDR, and Physical IoT Scanner
+- **Threat Correlation:** Real-time multi-stage attack detection and alert prioritization
+- **SOAR Automated Mitigations:** Perimeter firewall drops (iptables/netsh), endpoint quarantine, and service isolation
 
-Select a quick action below or ask any question to triage alerts, inspect attacks, or generate containment playbooks.`,
+Select a quick triage prompt below or ask about any alert, suspicious IP address, or containment playbook.`,
       engine: 'SmartSOC Autonomous Intelligence',
       timestamp: new Date(),
       actionCards: [
-        {
-          id: 'block_kali',
-          actionId: 'block_ip',
-          targetValue: '192.168.56.106',
-          label: 'Block Attacker 192.168.56.106',
-          variant: 'destructive',
-        },
         {
           id: 'view_response',
           label: 'Open SOAR Response Center',
           href: '/response',
           variant: 'default',
         },
+        {
+          id: 'view_alerts',
+          label: 'Inspect Active Alerts',
+          href: '/alerts',
+          variant: 'outline',
+        },
       ],
       suggestions: [
         'Summarize the most recent alert',
-        'Analyze Kali Linux 192.168.56.106 port scan',
-        'Generate iptables firewall rule for Ubuntu 192.168.56.3',
+        'Analyze latest reconnaissance probes',
+        'Triage credential and SSH brute force attacks',
         'Explain biometric physical access correlation',
       ],
     },
@@ -189,7 +189,6 @@ Select a quick action below or ask any question to triage alerts, inspect attack
         const data = await res.json();
         toast.success(data.message || 'Action executed successfully');
 
-        // Add follow-up confirmation message
         setMessages((prev) => [
           ...prev,
           {
@@ -215,17 +214,17 @@ Select a quick action below or ask any question to triage alerts, inspect attack
       icon: ShieldAlert,
     },
     {
-      title: 'Analyze Kali 192.168.56.106 Recon',
-      prompt: 'Analyze the Nmap port scan from Kali 192.168.56.106 against Ubuntu 192.168.56.3',
+      title: 'Analyze Network Reconnaissance',
+      prompt: 'Analyze active port scanning and reconnaissance probes from network alerts',
       icon: Terminal,
     },
     {
-      title: 'SSH Brute-Force Triage',
-      prompt: 'Triage SSH brute-force attack attempts targeting port 22 on the Ubuntu victim server',
+      title: 'SSH & Credential Attacks',
+      prompt: 'Triage SSH brute-force attack attempts and recommend host hardening steps',
       icon: AlertTriangle,
     },
     {
-      title: 'Mantra Biometric IoT Status',
+      title: 'Biometric IoT Physical Security',
       prompt: 'Explain how Mantra MFS100 biometric fingerprint scans correlate with digital endpoint access in SmartSOC',
       icon: Radio,
     },
@@ -253,8 +252,13 @@ Select a quick action below or ask any question to triage alerts, inspect attack
         </div>
 
         <div className="flex items-center gap-2">
-          <Badge variant="secondary" className="font-mono text-xs text-muted-foreground px-2.5 py-1">
-            Victim: 192.168.56.3 • Attacker: 192.168.56.106
+          <Badge variant="outline" className="text-xs bg-emerald-500/10 text-emerald-500 border-emerald-500/30 gap-1.5 py-1">
+            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse inline-block" />
+            Live SOC Stream Active
+          </Badge>
+          <Badge variant="secondary" className="text-xs text-muted-foreground px-2.5 py-1 hidden sm:inline-flex gap-1">
+            <Activity className="w-3 h-3 text-primary" />
+            Real-Time IDS & EDR Ingestion
           </Badge>
         </div>
       </div>
@@ -395,7 +399,7 @@ Select a quick action below or ask any question to triage alerts, inspect attack
         {/* Chat Input */}
         <div className="p-3 sm:p-4 bg-card border-t border-border flex items-center gap-2">
           <Input
-            placeholder="Ask: 'Summarize last alert', 'How to contain Kali', 'Generate iptables rule'..."
+            placeholder="Ask: 'Summarize last alert', 'How to contain threat', 'Generate iptables rule'..."
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => {
