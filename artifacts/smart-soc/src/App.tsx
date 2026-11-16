@@ -13,6 +13,7 @@ import AlertDetailPage from '@/pages/alert-detail';
 import IncidentsPage from '@/pages/incidents';
 import IncidentDetailPage from '@/pages/incident-detail';
 import AssetsPage from '@/pages/assets';
+import IotDevicesPage from '@/pages/iot-devices';
 import ThreatIntelPage from '@/pages/threat-intel';
 import AiAssistantPage from '@/pages/ai-assistant';
 import ResponsePage from '@/pages/response';
@@ -94,6 +95,15 @@ function Router() {
           <ProtectedRoute>
             <AppShell>
               <AssetsPage />
+            </AppShell>
+          </ProtectedRoute>
+        )}
+      </Route>
+      <Route path="/iot-devices">
+        {() => (
+          <ProtectedRoute>
+            <AppShell>
+              <IotDevicesPage />
             </AppShell>
           </ProtectedRoute>
         )}
