@@ -251,8 +251,6 @@ async function recordCaptureResult(captureResult) {
     }
   }
 }
-  }
-}
 
 // Background sync loop: check hardware and send heartbeat every 5s
 setInterval(async () => {
