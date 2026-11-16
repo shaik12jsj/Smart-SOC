@@ -16,14 +16,27 @@ import {
   Zap,
   Radio,
   ExternalLink,
+  Lock,
+  ArrowRight,
 } from 'lucide-react';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
+import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { useAuth } from '@/contexts/auth-context';
+import { useLocation } from 'wouter';
 import { toast } from 'sonner';
 import { format } from 'date-fns';
+import { MarkdownMessage } from '@/components/markdown-message';
+
+interface ActionCard {
+  id: string;
+  label: string;
+  actionId?: string;
+  targetValue?: string;
+  variant?: 'default' | 'destructive' | 'outline';
+  href?: string;
+}
 
 interface Message {
   id: string;
@@ -31,38 +44,57 @@ interface Message {
   content: string;
   engine?: string;
   timestamp: Date;
+  actionCards?: ActionCard[];
   suggestions?: string[];
 }
 
 export default function AiAssistantPage() {
   const { token } = useAuth();
+  const [, setLocation] = useLocation();
+
   const [messages, setMessages] = useState<Message[]>([
     {
       id: 'welcome',
       role: 'assistant',
-      content: `### Welcome to SmartSOC AI Command Assistant
+      content: `### 🛡️ Welcome to SmartSOC AI Command Assistant
 
 I am your autonomous SOC Tier-3 intelligence assistant, powered by Google Gemini and the SmartSOC Threat Correlation Engine.
 
 **Monitored Lab Posture:**
-- **Target Host:** \`ubuntu-victim-srv01\` (\`192.168.56.3\`) — Monitored via Suricata IDS & Wazuh EDR
-- **Adversary Node:** \`kali-redteam-box\` (\`192.168.56.106\`) — Active port scanning on port 9200
+- **Primary Victim Server:** \`ubuntu-victim-srv01\` (\`192.168.56.3\`) — Monitored via Suricata IDS & Wazuh EDR
+- **Active Adversary:** \`kali-redteam-box\` (\`192.168.56.106\`) — Active port scanning on port 9200
 - **Biometric Hardware:** Mantra MFS100 Optical Fingerprint Bridge active on \`127.0.0.1:8088\`
 
-Select a quick action below or type a query to investigate threats and generate automated containment playbooks.`,
+Select a quick action below or ask any question to triage alerts, inspect attacks, or generate containment playbooks.`,
       engine: 'SmartSOC Autonomous Intelligence',
       timestamp: new Date(),
+      actionCards: [
+        {
+          id: 'block_kali',
+          actionId: 'block_ip',
+          targetValue: '192.168.56.106',
+          label: 'Block Attacker 192.168.56.106',
+          variant: 'destructive',
+        },
+        {
+          id: 'view_response',
+          label: 'Open SOAR Response Center',
+          href: '/response',
+          variant: 'default',
+        },
+      ],
       suggestions: [
+        'Summarize the most recent alert',
         'Analyze Kali Linux 192.168.56.106 port scan',
         'Generate iptables firewall rule for Ubuntu 192.168.56.3',
-        'Triage SSH brute force authentication attempts',
         'Explain biometric physical access correlation',
       ],
     },
   ]);
+
   const [input, setInput] = useState('');
   const [isTyping, setIsTyping] = useState(false);
-  const [copiedIndex, setCopiedIndex] = useState<string | null>(null);
+  const [executingActionId, setExecutingActionId] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   const scrollToBottom = () => {
@@ -72,13 +104,6 @@ Select a quick action below or type a query to investigate threats and generate 
   useEffect(() => {
     scrollToBottom();
   }, [messages, isTyping]);
-
-  const copyToClipboard = (text: string, id: string) => {
-    navigator.clipboard.writeText(text);
-    setCopiedIndex(id);
-    toast.success('Copied to clipboard');
-    setTimeout(() => setCopiedIndex(null), 2000);
-  };
 
   const handleSend = async (queryText?: string) => {
     const textToSend = queryText || input;
@@ -116,6 +141,7 @@ Select a quick action below or type a query to investigate threats and generate 
         content: data.message,
         engine: data.engine || 'SmartSOC Autonomous Engine',
         timestamp: new Date(data.timestamp || Date.now()),
+        actionCards: data.actionCards || [],
         suggestions: data.suggestions || [],
       };
       setMessages((prev) => [...prev, assistantMessage]);
@@ -126,8 +152,8 @@ Select a quick action below or type a query to investigate threats and generate 
         {
           id: `ai-err-${Date.now()}`,
           role: 'assistant',
-          content: `⚠️ **Error communicating with AI engine**: ${err.message || 'Check network connection or API settings.'}`,
-          engine: 'System Fallback',
+          content: `### ⚠️ Connection Notice\nCould not communicate with the backend: ${err.message || 'Please check your connection.'}`,
+          engine: 'System Notice',
           timestamp: new Date(),
         },
       ]);
@@ -136,24 +162,70 @@ Select a quick action below or type a query to investigate threats and generate 
     }
   };
 
+  const handleActionClick = async (card: ActionCard) => {
+    if (card.href) {
+      setLocation(card.href);
+      return;
+    }
+
+    if (card.actionId && card.targetValue) {
+      setExecutingActionId(card.id);
+      try {
+        const res = await fetch('/api/response/actions', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            actionId: card.actionId,
+            targetType: 'endpoint',
+            targetValue: card.targetValue,
+            reason: `Direct action executed via AI Assistant recommendations`,
+          }),
+        });
+
+        if (!res.ok) throw new Error('Action execution failed');
+        const data = await res.json();
+        toast.success(data.message || 'Action executed successfully');
+
+        // Add follow-up confirmation message
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `sys-${Date.now()}`,
+            role: 'assistant',
+            content: `### ✅ SOAR Action Executed: ${card.label}\n\nTarget \`${card.targetValue}\` successfully contained.\n\n\`\`\`bash\n${data.generatedCommand || '# Command applied'}\n\`\`\``,
+            engine: 'SmartSOC SOAR Engine',
+            timestamp: new Date(),
+          },
+        ]);
+      } catch (err: any) {
+        toast.error(err.message || 'Failed to trigger response action');
+      } finally {
+        setExecutingActionId(null);
+      }
+    }
+  };
+
   const quickPrompts = [
     {
-      title: 'Analyze Kali 192.168.56.106 Reconnaissance',
-      prompt: 'Analyze the Nmap port scan from Kali 192.168.56.106 against Ubuntu 192.168.56.3',
+      title: 'Summarize Last Alert',
+      prompt: 'Summarize the last alert and tell me what actions to take',
       icon: ShieldAlert,
     },
     {
-      title: 'Generate SOAR Firewall Playbook',
-      prompt: 'Generate an iptables and Windows Defender Firewall playbook to block adversary 192.168.56.106',
+      title: 'Analyze Kali 192.168.56.106 Recon',
+      prompt: 'Analyze the Nmap port scan from Kali 192.168.56.106 against Ubuntu 192.168.56.3',
       icon: Terminal,
     },
     {
-      title: 'Investigate SSH Brute Force Attacks',
+      title: 'SSH Brute-Force Triage',
       prompt: 'Triage SSH brute-force attack attempts targeting port 22 on the Ubuntu victim server',
       icon: AlertTriangle,
     },
     {
-      title: 'Mantra Biometric IoT Physical Security',
+      title: 'Mantra Biometric IoT Status',
       prompt: 'Explain how Mantra MFS100 biometric fingerprint scans correlate with digital endpoint access in SmartSOC',
       icon: Radio,
     },
@@ -163,7 +235,7 @@ Select a quick action below or type a query to investigate threats and generate 
     <motion.div
       initial={{ opacity: 0, y: 15 }}
       animate={{ opacity: 1, y: 0 }}
-      className="h-[calc(100vh-7.5rem)] flex flex-col space-y-4"
+      className="h-[calc(100vh-7.5rem)] flex flex-col space-y-3"
     >
       {/* Top Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -172,11 +244,11 @@ Select a quick action below or type a query to investigate threats and generate 
             <h1 className="text-3xl font-bold tracking-tight">AI Security Assistant</h1>
             <Badge variant="outline" className="bg-primary/10 text-primary border-primary/30 text-xs gap-1">
               <Sparkles className="w-3.5 h-3.5" />
-              Gemini & Autonomous SOC Engine
+              Autonomous Tier-3 SOC Co-Pilot
             </Badge>
           </div>
-          <p className="text-muted-foreground mt-0.5 text-sm">
-            Interactive Tier-3 SOC Co-Pilot: threat triage, MITRE ATT&CK correlation, and automated containment generation.
+          <p className="text-muted-foreground mt-0.5 text-xs sm:text-sm">
+            Live threat triage, MITRE ATT&CK technique mapping, and actionable containment guidance.
           </p>
         </div>
 
@@ -190,12 +262,12 @@ Select a quick action below or type a query to investigate threats and generate 
       {/* Main Chat Container */}
       <Card className="flex-1 border-card-border bg-card flex flex-col overflow-hidden shadow-sm">
         {/* Messages Stream */}
-        <CardContent className="flex-1 overflow-y-auto p-5 space-y-4">
+        <CardContent className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
           {messages.map((msg) => (
             <div
               key={msg.id}
               className={`flex gap-3 max-w-4xl ${
-                msg.role === 'user' ? 'ml-auto flex-row-reverse' : 'mr-auto'
+                msg.role === 'user' ? 'ml-auto flex-row-reverse' : 'mr-auto w-full'
               }`}
             >
               {/* Avatar Icon */}
@@ -211,51 +283,71 @@ Select a quick action below or type a query to investigate threats and generate 
 
               {/* Message Bubble */}
               <div
-                className={`rounded-2xl px-4 py-3 text-sm space-y-2 shadow-sm ${
+                className={`rounded-2xl px-4 py-3.5 text-xs sm:text-sm space-y-3 shadow-sm ${
                   msg.role === 'user'
-                    ? 'bg-primary text-primary-foreground rounded-tr-none'
-                    : 'bg-muted/50 border border-border/80 text-foreground rounded-tl-none'
+                    ? 'bg-primary text-primary-foreground rounded-tr-none max-w-lg'
+                    : 'bg-muted/40 border border-border/80 text-foreground rounded-tl-none w-full max-w-3xl'
                 }`}
               >
                 {/* Assistant Engine Header */}
                 {msg.role === 'assistant' && (
-                  <div className="flex items-center justify-between text-[11px] text-muted-foreground border-b border-border/50 pb-1.5 mb-1 gap-4">
-                    <span className="font-medium text-primary flex items-center gap-1">
-                      <Sparkles className="w-3 h-3" />
+                  <div className="flex items-center justify-between text-[11px] text-muted-foreground border-b border-border/50 pb-2 mb-1">
+                    <span className="font-semibold text-primary flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5" />
                       {msg.engine || 'SmartSOC AI'}
                     </span>
-                    <div className="flex items-center gap-2">
-                      <span>{format(msg.timestamp, 'HH:mm:ss')}</span>
-                      <button
-                        onClick={() => copyToClipboard(msg.content, msg.id)}
-                        className="hover:text-foreground transition-colors p-0.5"
-                        title="Copy message"
-                      >
-                        {copiedIndex === msg.id ? (
-                          <Check className="w-3.5 h-3.5 text-emerald-500" />
-                        ) : (
-                          <Copy className="w-3.5 h-3.5" />
-                        )}
-                      </button>
+                    <span className="font-mono text-[10px]">{format(msg.timestamp, 'HH:mm:ss')}</span>
+                  </div>
+                )}
+
+                {/* Structured Markdown Rendering */}
+                {msg.role === 'user' ? (
+                  <p className="whitespace-pre-wrap leading-relaxed">{msg.content}</p>
+                ) : (
+                  <MarkdownMessage content={msg.content} />
+                )}
+
+                {/* Interactive Action Buttons */}
+                {msg.actionCards && msg.actionCards.length > 0 && (
+                  <div className="pt-3 border-t border-border/50 space-y-2">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
+                      <Zap className="w-3 h-3 text-amber-500" /> Actionable Next Steps:
+                    </span>
+                    <div className="flex flex-wrap gap-2">
+                      {msg.actionCards.map((card) => (
+                        <Button
+                          key={card.id}
+                          size="sm"
+                          variant={card.variant || 'default'}
+                          onClick={() => handleActionClick(card)}
+                          disabled={executingActionId === card.id}
+                          className="text-xs h-8 gap-1.5 shadow-sm"
+                        >
+                          {card.actionId === 'block_ip' ? (
+                            <Lock className="w-3.5 h-3.5" />
+                          ) : card.href ? (
+                            <ExternalLink className="w-3.5 h-3.5" />
+                          ) : (
+                            <Zap className="w-3.5 h-3.5" />
+                          )}
+                          {executingActionId === card.id ? 'Executing...' : card.label}
+                        </Button>
+                      ))}
                     </div>
                   </div>
                 )}
 
-                {/* Content rendering */}
-                <div className="whitespace-pre-wrap leading-relaxed space-y-2 text-xs sm:text-sm font-sans">
-                  {msg.content}
-                </div>
-
-                {/* Suggestions Pills */}
+                {/* Suggestion Follow-up Pills */}
                 {msg.suggestions && msg.suggestions.length > 0 && (
-                  <div className="pt-2 border-t border-border/40 mt-2 flex flex-wrap gap-1.5">
+                  <div className="pt-2 border-t border-border/40 flex flex-wrap gap-1.5">
                     {msg.suggestions.map((sug, i) => (
                       <button
                         key={i}
+                        type="button"
                         onClick={() => handleSend(sug)}
-                        className="text-[11px] px-2.5 py-1 rounded-md bg-background/80 hover:bg-primary/10 hover:text-primary border border-border/80 text-muted-foreground transition-colors text-left flex items-center gap-1"
+                        className="text-[11px] px-2.5 py-1 rounded-md bg-background/90 hover:bg-primary/10 hover:text-primary border border-border/80 text-muted-foreground transition-colors text-left flex items-center gap-1.5"
                       >
-                        <Zap className="w-2.5 h-2.5 text-amber-500" />
+                        <ArrowRight className="w-3 h-3 text-primary flex-shrink-0" />
                         {sug}
                       </button>
                     ))}
@@ -265,15 +357,15 @@ Select a quick action below or type a query to investigate threats and generate 
             </div>
           ))}
 
-          {/* Typing indicator */}
+          {/* Typing Indicator */}
           {isTyping && (
             <div className="flex gap-3 mr-auto">
               <div className="w-8 h-8 rounded-lg bg-primary/20 text-primary flex items-center justify-center flex-shrink-0 animate-pulse">
                 <Bot className="w-4 h-4" />
               </div>
-              <div className="rounded-2xl rounded-tl-none bg-muted/50 border border-border/80 px-4 py-3 text-xs text-muted-foreground flex items-center gap-2">
+              <div className="rounded-2xl rounded-tl-none bg-muted/40 border border-border/80 px-4 py-3 text-xs text-muted-foreground flex items-center gap-2">
                 <Sparkles className="w-3.5 h-3.5 text-primary animate-spin" />
-                <span>SmartSOC Intelligence analyzing telemetry & generating response...</span>
+                <span>SmartSOC Intelligence analyzing telemetry & preparing action plan...</span>
               </div>
             </div>
           )}
@@ -281,9 +373,9 @@ Select a quick action below or type a query to investigate threats and generate 
           <div ref={messagesEndRef} />
         </CardContent>
 
-        {/* Quick Action Suggestion Bar */}
+        {/* Quick Triage Bar */}
         <div className="px-4 py-2 bg-muted/20 border-t border-border/60 overflow-x-auto flex items-center gap-2 no-scrollbar">
-          <span className="text-[11px] font-medium text-muted-foreground whitespace-nowrap uppercase tracking-wider flex items-center gap-1">
+          <span className="text-[11px] font-semibold text-muted-foreground whitespace-nowrap uppercase tracking-wider flex items-center gap-1">
             <Zap className="w-3 h-3 text-amber-500" /> Quick Triage:
           </span>
           {quickPrompts.map((qp, idx) => (
@@ -293,17 +385,17 @@ Select a quick action below or type a query to investigate threats and generate 
               size="sm"
               onClick={() => handleSend(qp.prompt)}
               disabled={isTyping}
-              className="text-xs h-7 px-2.5 text-muted-foreground hover:text-foreground whitespace-nowrap bg-background/60"
+              className="text-xs h-7 px-2.5 text-muted-foreground hover:text-foreground whitespace-nowrap bg-background/70 border-border/60"
             >
               {qp.title}
             </Button>
           ))}
         </div>
 
-        {/* Input Form */}
+        {/* Chat Input */}
         <div className="p-3 sm:p-4 bg-card border-t border-border flex items-center gap-2">
           <Input
-            placeholder="Ask about a CVE, IP address, Suricata SID, or ask to generate containment commands..."
+            placeholder="Ask: 'Summarize last alert', 'How to contain Kali', 'Generate iptables rule'..."
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => {
