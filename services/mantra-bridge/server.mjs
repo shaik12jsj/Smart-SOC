@@ -7,8 +7,11 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.BRIDGE_PORT || 8088);
-const SMARTSOC_API_URL = (process.env.SMARTSOC_API_URL || "http://localhost:3000").replace(/\/+$/, "");
-const IOT_DEVICE_KEY = process.env.IOT_DEVICE_KEY || process.env.SOC_INGEST_KEY || "4d891c5779f104c3780fff42bf85dd22626132619538bd6be23f9116ee73d8e7";
+const API_ENDPOINTS = (process.env.SMARTSOC_API_URL
+  ? [process.env.SMARTSOC_API_URL]
+  : ["http://localhost:3000", "https://smart-soc.onrender.com"]
+).map((u) => u.replace(/\/+$/, ""));
+const IOT_DEVICE_KEY = process.env.IOT_DEVICE_KEY || "smartsoc_iot_bridge_secret";
 
 const POWERSHELL_X86 = "C:\\Windows\\SysWOW64\\WindowsPowerShell\\v1.0\\powershell.exe";
 const SCRIPT_PATH = path.resolve(__dirname, "mantra-cli.ps1");
@@ -109,36 +112,38 @@ function invokeMantraCli(action = "status", timeout = 10000) {
  * Provision / ensure the Mantra MFS100 device exists in SmartSOC API
  */
 async function ensureDeviceRegistered() {
-  try {
-    const res = await fetch(`${SMARTSOC_API_URL}/api/iot/devices`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-IOT-DEVICE-KEY": IOT_DEVICE_KEY,
-      },
-      body: JSON.stringify({
-        deviceId: "MANTRA-MFS100-USB",
-        name: "Mantra MFS100 Optical Scanner",
-        deviceType: "fingerprint_scanner",
-        manufacturer: "Mantra",
-        model: "MFS100",
-        capabilities: ["fingerprint_capture", "quality_assessment", "nfiq_score"],
-        metadata: {
-          interface: "USB",
-          sdk: "MFS100 SDK v9.0",
-          platform: "Windows 11 (x86 SDK)",
+  for (const apiUrl of API_ENDPOINTS) {
+    try {
+      const res = await fetch(`${apiUrl}/api/iot/devices`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-IOT-DEVICE-KEY": IOT_DEVICE_KEY,
         },
-      }),
-    });
+        body: JSON.stringify({
+          deviceId: "MANTRA-MFS100-USB",
+          name: "Mantra MFS100 Optical Scanner",
+          deviceType: "fingerprint_scanner",
+          manufacturer: "Mantra",
+          model: "MFS100",
+          capabilities: ["fingerprint_capture", "quality_assessment", "nfiq_score"],
+          metadata: {
+            interface: "USB",
+            sdk: "MFS100 SDK v9.0",
+            platform: "Windows 11 (x86 SDK)",
+          },
+        }),
+      });
 
-    if (res.ok) {
-      const data = await res.json();
-      registeredDevice = data.device;
-      console.log(`[Mantra Bridge] Synchronized with SmartSOC API. Device ID: ${registeredDevice.id}`);
-      return registeredDevice;
+      if (res.ok) {
+        const data = await res.json();
+        registeredDevice = data.device;
+        console.log(`[Mantra Bridge] Synchronized with SmartSOC API (${apiUrl}). Device ID: ${registeredDevice.id}`);
+        return registeredDevice;
+      }
+    } catch (err) {
+      // Endpoint may be offline, check next
     }
-  } catch (err) {
-    console.warn(`[Mantra Bridge] Waiting for SmartSOC API at ${SMARTSOC_API_URL} (${err.message})`);
   }
   return null;
 }
@@ -155,27 +160,29 @@ async function syncHeartbeat(statusResult) {
   const isConnected = Boolean(statusResult.connected);
   const serialNo = statusResult.deviceInfo?.serialNo || null;
 
-  try {
-    await fetch(`${SMARTSOC_API_URL}/api/iot/devices/${registeredDevice.id}/heartbeat`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-IOT-DEVICE-KEY": IOT_DEVICE_KEY,
-      },
-      body: JSON.stringify({
-        connectionStatus: isConnected ? "online" : "offline",
-        healthStatus: isConnected ? "healthy" : "unknown",
-        serialNumber: serialNo,
-        metadata: {
-          sdkVersion: statusResult.sdkVersion,
-          make: statusResult.deviceInfo?.make,
-          model: statusResult.deviceInfo?.model,
-          resolution: statusResult.deviceInfo ? `${statusResult.deviceInfo.width}x${statusResult.deviceInfo.height}` : null,
+  for (const apiUrl of API_ENDPOINTS) {
+    try {
+      await fetch(`${apiUrl}/api/iot/devices/${registeredDevice.id}/heartbeat`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-IOT-DEVICE-KEY": IOT_DEVICE_KEY,
         },
-      }),
-    });
-  } catch (err) {
-    // API server may be starting or temporarily unreachable
+        body: JSON.stringify({
+          connectionStatus: isConnected ? "online" : "offline",
+          healthStatus: isConnected ? "healthy" : "unknown",
+          serialNumber: serialNo,
+          metadata: {
+            sdkVersion: statusResult.sdkVersion,
+            make: statusResult.deviceInfo?.make,
+            model: statusResult.deviceInfo?.model,
+            resolution: statusResult.deviceInfo ? `${statusResult.deviceInfo.width}x${statusResult.deviceInfo.height}` : null,
+          },
+        }),
+      });
+    } catch (err) {
+      // Ignored for unreachable endpoints
+    }
   }
 }
 
@@ -190,56 +197,60 @@ async function recordCaptureResult(captureResult) {
 
   const isSuccess = Boolean(captureResult.success);
 
-  try {
-    // 1. Record sanitized audit event (NO biometrics)
-    await fetch(`${SMARTSOC_API_URL}/api/iot/devices/${registeredDevice.id}/events`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-IOT-DEVICE-KEY": IOT_DEVICE_KEY,
-      },
-      body: JSON.stringify({
-        eventType: isSuccess ? "capture_success" : "capture_failed",
-        status: isSuccess ? "success" : "error",
-        sanitizedMessage: isSuccess
-          ? `MFS100 fingerprint scanned successfully (Quality: ${captureResult.quality}%, NFIQ: ${captureResult.nfiq})`
-          : `MFS100 scan failed: ${captureResult.error || "Timeout"}`,
-        metadata: {
-          quality: captureResult.quality,
-          nfiq: captureResult.nfiq,
-          durationMs: captureResult.durationMs,
-        },
-      }),
-    });
-
-    // 2. Record telemetry metric if quality available
-    if (isSuccess && typeof captureResult.quality === "number") {
-      await fetch(`${SMARTSOC_API_URL}/api/iot/devices/${registeredDevice.id}/telemetry`, {
+  for (const apiUrl of API_ENDPOINTS) {
+    try {
+      // 1. Record sanitized audit event (NO biometrics)
+      await fetch(`${apiUrl}/api/iot/devices/${registeredDevice.id}/events`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           "X-IOT-DEVICE-KEY": IOT_DEVICE_KEY,
         },
         body: JSON.stringify({
-          metricName: "quality",
-          metricValue: captureResult.quality,
+          eventType: isSuccess ? "capture_success" : "capture_failed",
+          status: isSuccess ? "success" : "error",
+          sanitizedMessage: isSuccess
+            ? `MFS100 fingerprint scanned successfully (Quality: ${captureResult.quality}%, NFIQ: ${captureResult.nfiq})`
+            : `MFS100 scan failed: ${captureResult.error || "Timeout"}`,
+          metadata: {
+            quality: captureResult.quality,
+            nfiq: captureResult.nfiq,
+            durationMs: captureResult.durationMs,
+          },
         }),
       });
 
-      await fetch(`${SMARTSOC_API_URL}/api/iot/devices/${registeredDevice.id}/telemetry`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-IOT-DEVICE-KEY": IOT_DEVICE_KEY,
-        },
-        body: JSON.stringify({
-          metricName: "nfiq",
-          metricValue: captureResult.nfiq,
-        }),
-      });
+      // 2. Record telemetry metric if quality available
+      if (isSuccess && typeof captureResult.quality === "number") {
+        await fetch(`${apiUrl}/api/iot/devices/${registeredDevice.id}/telemetry`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-IOT-DEVICE-KEY": IOT_DEVICE_KEY,
+          },
+          body: JSON.stringify({
+            metricName: "quality",
+            metricValue: captureResult.quality,
+          }),
+        });
+
+        await fetch(`${apiUrl}/api/iot/devices/${registeredDevice.id}/telemetry`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-IOT-DEVICE-KEY": IOT_DEVICE_KEY,
+          },
+          body: JSON.stringify({
+            metricName: "nfiq",
+            metricValue: captureResult.nfiq,
+          }),
+        });
+      }
+    } catch (err) {
+      // Ignored
     }
-  } catch (err) {
-    console.error("[Mantra Bridge] Failed to record capture event to API:", err.message);
+  }
+}
   }
 }
 
@@ -311,7 +322,7 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, "127.0.0.1", () => {
   console.log(`[Mantra Bridge] Local device bridge listening on http://127.0.0.1:${PORT}`);
-  console.log(`[Mantra Bridge] Target SmartSOC API: ${SMARTSOC_API_URL}`);
+  console.log(`[Mantra Bridge] Target SmartSOC API Endpoints: ${API_ENDPOINTS.join(', ')}`);
   console.log("[Mantra Bridge] Strict Biometric Privacy Enforcement: Active");
 });
 
