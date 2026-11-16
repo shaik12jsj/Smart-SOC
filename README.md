@@ -16,6 +16,24 @@ University (VTU).
 
 ------------------------------------------------------------------------
 
+## Local Development
+
+Set `DATABASE_URL` in the repository-root `.env` to a reachable PostgreSQL
+database, then run:
+
+```sh
+pnpm install
+pnpm --filter @workspace/db run push
+pnpm dev
+```
+
+The root `pnpm dev` command starts both the API and frontend. Open
+<http://localhost:5173> and create an account from the Register page. If the
+system DNS cannot resolve the database hostname, the API retries through
+Cloudflare DNS; set `DATABASE_DNS_SERVER` to use a different DNS resolver.
+
+------------------------------------------------------------------------
+
 ## 🎯 Problem Statement
 
 Modern organizations generate large volumes of security data from

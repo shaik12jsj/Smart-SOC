@@ -1,4 +1,4 @@
-import express, { type Express } from "express";
+import express, { type ErrorRequestHandler, type Express } from "express";
 import cors from "cors";
 import pinoHttp from "pino-http";
 import path from "node:path";
@@ -34,6 +34,21 @@ app.use(express.urlencoded({ extended: true }));
 
 // API routes
 app.use("/api", router);
+
+const handleApiError: ErrorRequestHandler = (err, req, res, next) => {
+  if (res.headersSent) {
+    next(err);
+    return;
+  }
+
+  logger.error(
+    { err, method: req.method, path: req.path },
+    "Unhandled API request error",
+  );
+  res.status(500).json({ error: "Internal server error" });
+};
+
+app.use("/api", handleApiError);
 
 // Serve the production React frontend
 const __filename = fileURLToPath(import.meta.url);

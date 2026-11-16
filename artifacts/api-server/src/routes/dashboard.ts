@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { db, alertsTable, incidentsTable, assetsTable, securityEventsTable } from "@workspace/db";
-import { sql, eq, and, gte } from "drizzle-orm";
+import { sql, gte } from "drizzle-orm";
 import { requireAuth } from "../lib/auth";
 
 const router: IRouter = Router();
@@ -23,6 +23,14 @@ router.get("/dashboard/stats", requireAuth, async (req, res): Promise<void> => {
     offline: sql<number>`count(*) filter (where status = 'offline')::int`,
   }).from(assetsTable);
 
+  const [alertTrend] = await db.select({
+    current: sql<number>`count(*) filter (where created_at >= now() - interval '24 hours')::int`,
+    previous: sql<number>`count(*) filter (where created_at >= now() - interval '48 hours' and created_at < now() - interval '24 hours')::int`,
+  }).from(alertsTable).where(sql`status != 'closed'`);
+  const alertsTrend = alertTrend.previous === 0
+    ? alertTrend.current === 0 ? 0 : 100
+    : Math.round(((alertTrend.current - alertTrend.previous) / alertTrend.previous) * 1000) / 10;
+
   res.json({
     totalAlerts: alertCounts.total || 0,
     criticalAlerts: alertCounts.critical || 0,
@@ -32,7 +40,7 @@ router.get("/dashboard/stats", requireAuth, async (req, res): Promise<void> => {
     activeIncidents: incidentCount.count || 0,
     systemsOnline: assetCounts.online || 0,
     systemsOffline: assetCounts.offline || 0,
-    alertsTrend: 12.5,
+    alertsTrend,
   });
 });
 
@@ -62,16 +70,6 @@ router.get("/dashboard/events-timeline", requireAuth, async (req, res): Promise<
 });
 
 router.get("/dashboard/top-attackers", requireAuth, async (req, res): Promise<void> => {
-  const countries = await db.select({
-    label: sql<string>`src_ip`,
-    count: sql<number>`count(*)::int`,
-  })
-    .from(alertsTable)
-    .where(sql`src_ip is not null`)
-    .groupBy(alertsTable.srcIp)
-    .orderBy(sql`count(*) desc`)
-    .limit(5);
-
   const ips = await db.select({
     label: sql<string>`src_ip`,
     count: sql<number>`count(*)::int`,
@@ -92,20 +90,8 @@ router.get("/dashboard/top-attackers", requireAuth, async (req, res): Promise<vo
     .orderBy(sql`count(*) desc`)
     .limit(5);
 
-  const countryMap: Record<string, string> = {
-    "192.168.": "Internal", "10.": "Internal", "172.": "Internal",
-    "45.": "Russia", "91.": "China", "185.": "Germany", "194.": "Ukraine",
-    "104.": "US", "52.": "US", "35.": "US",
-  };
-
   res.json({
-    countries: [
-      { label: "China", count: 4821, flag: "CN" },
-      { label: "Russia", count: 3201, flag: "RU" },
-      { label: "United States", count: 2910, flag: "US" },
-      { label: "Brazil", count: 1540, flag: "BR" },
-      { label: "Germany", count: 980, flag: "DE" },
-    ],
+    countries: [],
     ips: ips.map(r => ({ label: r.label, count: r.count, flag: null })),
     ports: ports.map(r => ({ label: r.label, count: r.count, flag: null })),
   });
@@ -121,20 +107,11 @@ router.get("/dashboard/protocol-distribution", requireAuth, async (req, res): Pr
     .groupBy(alertsTable.protocol)
     .orderBy(sql`count(*) desc`);
 
-  const total = rows.reduce((s, r) => s + r.count, 0) || 1;
-  const fallback = [
-    { protocol: "TCP", count: 5200 },
-    { protocol: "UDP", count: 2100 },
-    { protocol: "ICMP", count: 800 },
-    { protocol: "HTTP", count: 1500 },
-    { protocol: "DNS", count: 900 },
-  ];
-  const data = rows.length > 0 ? rows : fallback;
-  const tot = data.reduce((s, r) => s + r.count, 0) || 1;
-  res.json(data.map(r => ({
+  const total = rows.reduce((sum, row) => sum + row.count, 0);
+  res.json(rows.map(r => ({
     protocol: r.protocol || "Unknown",
     count: r.count,
-    percentage: Math.round((r.count / tot) * 100 * 10) / 10,
+    percentage: total === 0 ? 0 : Math.round((r.count / total) * 100 * 10) / 10,
   })));
 });
 
