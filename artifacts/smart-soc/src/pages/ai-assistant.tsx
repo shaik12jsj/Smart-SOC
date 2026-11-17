@@ -61,13 +61,7 @@ export default function AiAssistantPage() {
       role: 'assistant',
       content: `### 👋 Welcome to SmartSOC AI Assistant
 
-I am your intelligent security and technology assistant powered by Gemini. You can ask me **anything**—from everyday smartphone app permissions and digital privacy, to network defense, incident triage, and Linux/Windows troubleshooting.
-
-**What I Can Help You With:**
-- **App Privacy & Permissions:** Camera, microphone, and location permission audits.
-- **Threat & Alert Triage:** Summarizing security logs, Nmap probes, and brute-force attacks.
-- **Incident Response:** Practical containment steps and copyable firewall rules.
-- **General Tech & Coding:** Network commands, script analysis, and security hardening.
+I am your AI assistant. You can ask me anything—from cybersecurity and system defense to app permissions, programming, and troubleshooting.
 
 Type your question below or click one of the suggested prompts to get started.`,
       engine: 'SmartSOC AI',
@@ -236,9 +230,6 @@ Type your question below or click one of the suggested prompts to get started.`,
               SmartSOC AI Chat
             </Badge>
           </div>
-          <p className="text-muted-foreground mt-0.5 text-xs sm:text-sm">
-            Ask any question — smartphone app privacy, threat analysis, troubleshooting, or SOC incident response.
-          </p>
         </div>
 
         <div className="flex items-center gap-2">

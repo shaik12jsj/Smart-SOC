@@ -191,16 +191,7 @@ function generateVersatileResponse(
     return {
       text: `### 👋 Hello! How can I help you today?
 
-I am doing great, thank you for asking! I am your **SmartSOC AI Assistant**. I'm here to chat, answer technical or everyday security questions, troubleshoot system problems, and help protect your infrastructure.
-
----
-
-#### 💡 Things You Can Ask Me:
-- **Mobile Privacy & Everyday Security:** What to do when an app asks for camera/microphone permissions unnecessarily, detecting hidden spyware, and preventing tracking.
-- **System Assessment & Reviews:** Ask me *"What do you think of all the alerts on SmartSOC and what will you rate this app?"* for an honest analysis of your security posture.
-- **Enterprise & Real-World Deployments:** How to connect 10+ employee laptops to SmartSOC, deploy Wazuh agents via GPO, or tap office switches with Suricata.
-- **Threat Triage & SOAR Containment:** Analyzing live IDS/EDR alerts, investigating suspicious IP addresses, and generating instant copyable firewall rules (\`iptables\`, \`netsh\`).
-- **General IT & Programming:** Linux terminal commands, PowerShell scripts, Python code, networking protocols, and cybersecurity fundamentals.
+I am doing great, thank you for asking! I am your **SmartSOC AI Assistant**.
 
 Feel free to ask me anything you have on your mind!`,
       actionCards: [],
