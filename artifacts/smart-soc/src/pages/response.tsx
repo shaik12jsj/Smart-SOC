@@ -19,6 +19,12 @@ import {
   Layers,
   Flame,
   CheckCircle2,
+  XCircle,
+  Mail,
+  MessageSquare,
+  PlaySquare,
+  Send,
+  User,
 } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -34,7 +40,6 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Badge } from '@/components/ui/badge';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useAuth } from '@/contexts/auth-context';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -197,7 +202,7 @@ export default function ResponsePage() {
     process: Terminal,
     user: UserX,
     service: Server,
-    notification: AlertTriangle,
+    notification: Mail,
     incident: ShieldAlert,
   };
 
@@ -206,23 +211,25 @@ export default function ResponsePage() {
     ? actions
     : actions.filter((a) => a.category === activeCategory);
 
+  const categories = ['all', 'network', 'process', 'user', 'service', 'notification', 'incident'];
+
   return (
     <motion.div
       initial={{ opacity: 0, y: 15 }}
       animate={{ opacity: 1, y: 0 }}
-      className="space-y-6"
+      className="space-y-6 pb-12"
     >
       {/* Page Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2">
-            <h1 className="text-3xl font-bold tracking-tight">Automated Response & SOAR</h1>
+            <h1 className="text-3xl font-bold tracking-tight">Automated Response</h1>
             <Badge variant="outline" className="bg-primary/10 text-primary border-primary/20 text-xs">
               Security Orchestration
             </Badge>
           </div>
           <p className="text-muted-foreground mt-1 text-sm">
-            Execute automated network containment, endpoint isolation, credential revocation, and firewall enforcement playbooks.
+            Execute pre-approved response actions and automated threat containment playbooks.
           </p>
         </div>
 
@@ -260,7 +267,7 @@ export default function ResponsePage() {
         <Card className="border-card-border bg-card/60 backdrop-blur">
           <CardContent className="p-5 flex items-center justify-between">
             <div>
-              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Ready SOAR Playbooks</p>
+              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Available Actions</p>
               <h3 className="text-2xl font-bold mt-1 text-primary">{actions.length}</h3>
               <p className="text-xs text-muted-foreground mt-0.5">Pre-configured mitigations</p>
             </div>
@@ -273,7 +280,7 @@ export default function ResponsePage() {
         <Card className="border-card-border bg-card/60 backdrop-blur">
           <CardContent className="p-5 flex items-center justify-between">
             <div>
-              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Total Executions</p>
+              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Response History</p>
               <h3 className="text-2xl font-bold mt-1 text-emerald-500">{history.length}</h3>
               <p className="text-xs text-muted-foreground mt-0.5">Logged in audit trail</p>
             </div>
@@ -286,11 +293,11 @@ export default function ResponsePage() {
         <Card className="border-card-border bg-card/60 backdrop-blur">
           <CardContent className="p-5 flex items-center justify-between">
             <div>
-              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">High-Risk Approval Gates</p>
+              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Requires Approval</p>
               <h3 className="text-2xl font-bold mt-1 text-amber-500">
                 {actions.filter((a) => a.requiresApproval).length}
               </h3>
-              <p className="text-xs text-muted-foreground mt-0.5">Dual-authorization required</p>
+              <p className="text-xs text-muted-foreground mt-0.5">High-risk gated actions</p>
             </div>
             <div className="w-12 h-12 rounded-xl bg-amber-500/10 flex items-center justify-center text-amber-500">
               <ShieldAlert className="w-6 h-6" />
@@ -299,177 +306,138 @@ export default function ResponsePage() {
         </Card>
       </div>
 
-      {/* Tabs: Active Blocklist vs Playbook Library vs Audit Log */}
-      <Tabs defaultValue="blocklist" className="space-y-4">
-        <TabsList className="bg-card border border-border">
-          <TabsTrigger value="blocklist" className="gap-1.5 text-xs">
-            <Lock className="w-3.5 h-3.5 text-red-500" />
-            Active Firewall Blocklist ({activeBlocked.length})
-          </TabsTrigger>
-          <TabsTrigger value="playbooks" className="gap-1.5 text-xs">
-            <Zap className="w-3.5 h-3.5 text-primary" />
-            Response Playbook Library ({actions.length})
-          </TabsTrigger>
-          <TabsTrigger value="history" className="gap-1.5 text-xs">
-            <Clock className="w-3.5 h-3.5 text-emerald-500" />
-            SOAR Execution Audit Log ({history.length})
-          </TabsTrigger>
-        </TabsList>
-
-        {/* TAB 1: ACTIVE FIREWALL BLOCKLIST */}
-        <TabsContent value="blocklist" className="space-y-4">
-          <Card className="border-card-border bg-card">
-            <CardHeader className="pb-3">
-              <div className="flex items-center justify-between">
-                <div>
-                  <CardTitle className="text-lg flex items-center gap-2">
-                    <Lock className="w-5 h-5 text-red-500" />
-                    Perimeter Firewall Drops & Active Deny Rules
-                  </CardTitle>
-                  <CardDescription className="text-xs">
-                    Adversary IP addresses currently blocked at network perimeter, iptables, and Windows Defender Firewall.
-                  </CardDescription>
-                </div>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="text-xs gap-1.5 border-red-500/30 text-red-400 hover:bg-red-500/10"
-                  onClick={() => {
-                    const blockAction = actions.find((a) => a.id === 'block_ip');
-                    if (blockAction) {
-                      setSelectedAction(blockAction);
-                      setTargetValue('192.168.56.106');
-                      setReason('Manual containment of adversary port scan');
-                      setIsDialogOpen(true);
-                    }
-                  }}
-                >
-                  <Lock className="w-3.5 h-3.5" />
-                  Add Manual Firewall Block
-                </Button>
+      {/* ACTIVE PERIMETER CONTAINMENT BANNER (IF BLOCKED HOSTS EXIST) */}
+      {activeBlocked.length > 0 && (
+        <Card className="border-red-500/30 bg-red-950/10 shadow-sm">
+          <CardHeader className="pb-3">
+            <div className="flex items-center justify-between">
+              <div>
+                <CardTitle className="text-base flex items-center gap-2 text-red-400">
+                  <Lock className="w-4 h-4 text-red-500" />
+                  Active Perimeter Firewall Drops ({activeBlocked.length} Threat Isolated)
+                </CardTitle>
+                <CardDescription className="text-xs text-muted-foreground">
+                  Adversary nodes actively dropped at kernel packet filter and perimeter firewalls.
+                </CardDescription>
               </div>
-            </CardHeader>
-
-            <CardContent>
-              {activeBlocked.length > 0 ? (
-                <div className="space-y-3">
-                  {activeBlocked.map((item, idx) => (
-                    <div
-                      key={idx}
-                      className="p-4 rounded-xl border border-red-500/30 bg-red-950/10 space-y-3"
-                    >
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                        <div className="flex items-center gap-2.5">
-                          <div className="p-2 rounded-lg bg-red-500/20 text-red-400 font-mono text-sm font-bold">
-                            {item.ip}
-                          </div>
-                          <div>
-                            <div className="flex items-center gap-2">
-                              <span className="text-xs font-semibold text-foreground">
-                                Blocked by {item.blockedBy}
-                              </span>
-                              <Badge variant="outline" className="text-[10px] bg-red-500/10 text-red-400 border-red-500/30">
-                                ACTIVE DROP
-                              </Badge>
-                            </div>
-                            <span className="text-xs text-muted-foreground block mt-0.5">
-                              {format(new Date(item.blockedAt), 'MMM dd, yyyy HH:mm:ss')}
-                            </span>
-                          </div>
-                        </div>
-
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => unblockMutation.mutate(item.ip)}
-                          disabled={unblockMutation.isPending}
-                          className="text-xs border-border hover:border-emerald-500/50 hover:text-emerald-400 gap-1.5"
-                        >
-                          <Unlock className="w-3.5 h-3.5" />
-                          Unblock & Restore
-                        </Button>
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {activeBlocked.map((item, idx) => (
+              <div
+                key={idx}
+                className="p-3.5 rounded-lg border border-red-500/30 bg-background/60 space-y-2.5"
+              >
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <span className="px-2.5 py-1 rounded bg-red-500/20 text-red-400 font-mono text-sm font-bold">
+                      {item.ip}
+                    </span>
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-semibold text-foreground">
+                          Blocked by {item.blockedBy}
+                        </span>
+                        <Badge variant="outline" className="text-[10px] bg-red-500/10 text-red-400 border-red-500/30">
+                          ACTIVE DROP
+                        </Badge>
                       </div>
-
-                      <p className="text-xs text-foreground/80 bg-background/50 p-2.5 rounded-lg border border-border/50">
-                        <span className="font-semibold text-muted-foreground mr-1">Reason:</span>
-                        {item.reason}
-                      </p>
-
-                      {/* Generated Firewall CLI Command */}
-                      <div className="space-y-1">
-                        <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-                          <span className="flex items-center gap-1 font-mono">
-                            <Terminal className="w-3 h-3 text-primary" /> Active Rule Command (iptables):
-                          </span>
-                          <button
-                            onClick={() => copyToClipboard(item.commands?.linux || `sudo iptables -I INPUT -s ${item.ip} -j DROP`, `cmd-${idx}`)}
-                            className="hover:text-foreground flex items-center gap-1 text-[10px]"
-                          >
-                            {copiedId === `cmd-${idx}` ? (
-                              <Check className="w-3 h-3 text-emerald-500" />
-                            ) : (
-                              <Copy className="w-3 h-3" />
-                            )}
-                            Copy CLI
-                          </button>
-                        </div>
-                        <pre className="p-2.5 rounded bg-black/60 font-mono text-xs text-emerald-400 overflow-x-auto border border-border/40">
-                          {item.commands?.linux || `sudo iptables -I INPUT -s ${item.ip} -j DROP`}
-                        </pre>
-                      </div>
+                      <span className="text-[11px] text-muted-foreground block">
+                        {format(new Date(item.blockedAt), 'MMM dd, yyyy HH:mm:ss')}
+                      </span>
                     </div>
-                  ))}
-                </div>
-              ) : (
-                <div className="text-center py-12 text-muted-foreground space-y-2">
-                  <ShieldCheck className="w-10 h-10 mx-auto text-emerald-500/50" />
-                  <p className="text-sm font-medium">No active firewall blocks</p>
-                  <p className="text-xs text-muted-foreground">
-                    Perimeter routing is unblocked. When threats are detected, use the Playbooks tab to isolate attacker IPs.
-                  </p>
-                </div>
-              )}
-            </CardContent>
-          </Card>
-        </TabsContent>
+                  </div>
 
-        {/* TAB 2: RESPONSE PLAYBOOK LIBRARY */}
-        <TabsContent value="playbooks" className="space-y-4">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => unblockMutation.mutate(item.ip)}
+                    disabled={unblockMutation.isPending}
+                    className="text-xs border-border hover:border-emerald-500/50 hover:text-emerald-400 gap-1.5 h-8"
+                  >
+                    <Unlock className="w-3.5 h-3.5" />
+                    Unblock & Restore
+                  </Button>
+                </div>
+
+                <p className="text-xs text-foreground/80 bg-muted/40 p-2 rounded border border-border/40">
+                  <span className="font-semibold text-muted-foreground mr-1">Reason:</span>
+                  {item.reason}
+                </p>
+
+                <div className="flex items-center justify-between text-[11px] text-muted-foreground pt-1">
+                  <span className="flex items-center gap-1 font-mono text-[10px]">
+                    <Terminal className="w-3 h-3 text-primary" /> {item.commands?.linux || `sudo iptables -I INPUT -s ${item.ip} -j DROP`}
+                  </span>
+                  <button
+                    onClick={() => copyToClipboard(item.commands?.linux || `sudo iptables -I INPUT -s ${item.ip} -j DROP`, `banner-cmd-${idx}`)}
+                    className="hover:text-foreground flex items-center gap-1 text-[10px]"
+                  >
+                    {copiedId === `banner-cmd-${idx}` ? (
+                      <Check className="w-3 h-3 text-emerald-500" />
+                    ) : (
+                      <Copy className="w-3 h-3" />
+                    )}
+                    Copy CLI
+                  </button>
+                </div>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
+
+      {/* SECTION 1: AVAILABLE ACTIONS (SINGLE-PANE VIEW) */}
+      <div className="space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border/60 pb-3">
+          <div>
+            <h2 className="text-lg font-bold tracking-tight flex items-center gap-2">
+              <Zap className="w-5 h-5 text-primary" />
+              Available Actions
+            </h2>
+            <p className="text-xs text-muted-foreground">
+              Select any pre-configured response action to execute containment or triage
+            </p>
+          </div>
+
           {/* Category Filter Pills */}
-          <div className="flex flex-wrap gap-2">
-            {['all', 'network', 'process', 'user', 'service', 'incident'].map((cat) => (
+          <div className="flex flex-wrap gap-1.5">
+            {categories.map((cat) => (
               <Button
                 key={cat}
                 variant={activeCategory === cat ? 'default' : 'outline'}
                 size="sm"
                 onClick={() => setActiveCategory(cat)}
-                className="text-xs capitalize h-8"
+                className="text-xs capitalize h-7 px-2.5"
               >
-                {cat === 'all' ? 'All Categories' : cat}
+                {cat === 'all' ? 'All' : cat}
               </Button>
             ))}
           </div>
+        </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {filteredActions.map((action) => {
-              const Icon = categoryIcons[action.category] || Zap;
+        {/* 12 Response Actions Grid */}
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+          {filteredActions.map((action) => {
+            const Icon = categoryIcons[action.category] || Zap;
 
-              return (
-                <Card
-                  key={action.id}
-                  className="border-card-border bg-card hover:border-primary/40 transition-colors flex flex-col justify-between"
-                >
-                  <CardContent className="p-5 space-y-3">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex items-center gap-3">
-                        <div className="p-2.5 rounded-xl bg-primary/10 text-primary">
-                          <Icon className="w-5 h-5" />
+            return (
+              <Card
+                key={action.id}
+                className="border-card-border bg-card hover:border-primary/40 transition-colors flex flex-col justify-between"
+              >
+                <CardContent className="p-4 space-y-3 flex-1 flex flex-col justify-between">
+                  <div className="space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2.5">
+                        <div className="p-2 rounded-lg bg-primary/10 text-primary">
+                          <Icon className="w-4 h-4" />
                         </div>
                         <div>
-                          <h3 className="font-semibold text-sm text-foreground flex items-center gap-2">
+                          <h3 className="font-semibold text-xs text-foreground">
                             {action.name}
                           </h3>
-                          <Badge variant="outline" className="text-[10px] capitalize mt-0.5">
+                          <Badge variant="outline" className="text-[9px] capitalize mt-0.5 py-0 px-1.5">
                             {action.category}
                           </Badge>
                         </div>
@@ -477,13 +445,13 @@ export default function ResponsePage() {
 
                       <div className="flex flex-col items-end gap-1">
                         {action.isHighRisk && (
-                          <Badge variant="destructive" className="text-[10px]">
+                          <Badge variant="destructive" className="text-[9px] py-0 px-1.5">
                             High Risk
                           </Badge>
                         )}
                         {action.requiresApproval && (
-                          <Badge variant="outline" className="text-[10px] text-amber-500 border-amber-500/30">
-                            Manager Gate
+                          <Badge variant="outline" className="text-[9px] text-amber-500 border-amber-500/30 py-0 px-1.5">
+                            Requires Approval
                           </Badge>
                         )}
                       </div>
@@ -492,111 +460,141 @@ export default function ResponsePage() {
                     <p className="text-xs text-muted-foreground leading-relaxed">
                       {action.description}
                     </p>
+                  </div>
 
-                    <div className="pt-2 border-t border-border/50 flex items-center justify-between">
-                      <span className="text-[11px] text-muted-foreground font-mono">
-                        Playbook ID: {action.id}
-                      </span>
-                      <Button
-                        size="sm"
-                        variant={action.isHighRisk ? 'destructive' : 'default'}
-                        onClick={() => {
-                          setSelectedAction(action);
-                          setTargetValue(
-                            action.id === 'block_ip' || action.id === 'unblock_ip'
-                              ? '192.168.56.106'
-                              : action.id === 'isolate_host'
-                              ? '192.168.56.3'
-                              : ''
-                          );
-                          setReason('');
-                          setIsDialogOpen(true);
-                        }}
-                        className="text-xs h-8"
-                      >
-                        Launch Playbook
-                      </Button>
-                    </div>
-                  </CardContent>
-                </Card>
-              );
-            })}
-          </div>
-        </TabsContent>
+                  <div className="pt-2 border-t border-border/40 flex items-center justify-between">
+                    <span className="text-[10px] text-muted-foreground font-mono">
+                      {action.category}
+                    </span>
+                    <Button
+                      size="sm"
+                      variant={action.isHighRisk ? 'destructive' : 'default'}
+                      onClick={() => {
+                        setSelectedAction(action);
+                        setTargetValue(
+                          action.id === 'block_ip' || action.id === 'unblock_ip'
+                            ? '192.168.56.106'
+                            : action.id === 'isolate_host'
+                            ? '192.168.56.3'
+                            : action.id === 'kill_process'
+                            ? 'nmap'
+                            : action.id === 'disable_user'
+                            ? 'svc_backup2'
+                            : action.id === 'send_email'
+                            ? 'soc-team@corp.local'
+                            : ''
+                        );
+                        setReason('');
+                        setIsDialogOpen(true);
+                      }}
+                      className="text-xs h-7 px-3"
+                    >
+                      Execute
+                    </Button>
+                  </div>
+                </CardContent>
+              </Card>
+            );
+          })}
+        </div>
+      </div>
 
-        {/* TAB 3: SOAR EXECUTION AUDIT LOG */}
-        <TabsContent value="history" className="space-y-4">
-          <Card className="border-card-border bg-card">
-            <CardHeader className="pb-3">
-              <CardTitle className="text-lg flex items-center gap-2">
-                <Clock className="w-5 h-5 text-emerald-500" />
-                SOAR Incident Response Audit Trail
+      {/* SECTION 2: RESPONSE HISTORY (SINGLE-PANE VIEW) */}
+      <Card className="border-card-border bg-card shadow-sm">
+        <CardHeader className="pb-3 border-b border-border/50">
+          <div className="flex items-center justify-between">
+            <div>
+              <CardTitle className="text-base flex items-center gap-2">
+                <Clock className="w-4 h-4 text-emerald-500" />
+                Response History
               </CardTitle>
               <CardDescription className="text-xs">
-                Tamper-evident log of all manual and automated remediation actions executed in SmartSOC.
+                Audit trail of manual and automated security response actions
               </CardDescription>
-            </CardHeader>
+            </div>
+            <Badge variant="outline" className="text-xs">
+              {history.length} Events Logged
+            </Badge>
+          </div>
+        </CardHeader>
 
-            <CardContent>
-              {history.length > 0 ? (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-xs">
-                    <thead>
-                      <tr className="border-b border-border text-left">
-                        <th className="pb-2.5 font-semibold text-muted-foreground">Action</th>
-                        <th className="pb-2.5 font-semibold text-muted-foreground">Target Endpoint / Entity</th>
-                        <th className="pb-2.5 font-semibold text-muted-foreground">Execution Status</th>
-                        <th className="pb-2.5 font-semibold text-muted-foreground">Analyst / Trigger</th>
-                        <th className="pb-2.5 font-semibold text-muted-foreground">Reason / Notes</th>
-                        <th className="pb-2.5 font-semibold text-muted-foreground">Timestamp</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {history.map((item) => (
-                        <tr key={item.id} className="border-b border-border/40 hover:bg-muted/30">
-                          <td className="py-2.5 font-medium flex items-center gap-1.5">
-                            <Zap className="w-3.5 h-3.5 text-primary" />
-                            {item.actionName}
-                          </td>
-                          <td className="py-2.5 font-mono text-[11px] text-foreground">
-                            {item.targetValue}
-                          </td>
-                          <td className="py-2.5">
-                            {item.success ? (
-                              <Badge variant="outline" className="bg-emerald-500/10 text-emerald-500 border-emerald-500/30 text-[10px]">
-                                SUCCESS
-                              </Badge>
-                            ) : (
-                              <Badge variant="destructive" className="text-[10px]">
-                                FAILED
-                              </Badge>
-                            )}
-                          </td>
-                          <td className="py-2.5 text-muted-foreground">
-                            {item.executedBy || 'System Automation'}
-                          </td>
-                          <td className="py-2.5 text-muted-foreground max-w-xs truncate">
-                            {item.reason || '-'}
-                          </td>
-                          <td className="py-2.5 text-muted-foreground">
-                            {format(new Date(item.executedAt), 'MMM dd, HH:mm:ss')}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              ) : (
-                <div className="text-center py-12 text-muted-foreground">
-                  No automated responses executed yet.
-                </div>
-              )}
-            </CardContent>
-          </Card>
-        </TabsContent>
-      </Tabs>
+        <CardContent className="p-0">
+          {history.length > 0 ? (
+            <div className="divide-y divide-border/40">
+              {history.map((item) => (
+                <div
+                  key={item.id}
+                  className="p-4 hover:bg-muted/20 transition-colors flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs"
+                >
+                  <div className="space-y-1.5 flex-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-semibold text-sm text-foreground flex items-center gap-1.5">
+                        <Zap className="w-3.5 h-3.5 text-primary" />
+                        {item.actionName}
+                      </span>
+                      {item.success ? (
+                        <Badge variant="outline" className="bg-emerald-500/10 text-emerald-500 border-emerald-500/30 text-[10px] py-0 px-1.5">
+                          Success
+                        </Badge>
+                      ) : (
+                        <Badge variant="destructive" className="text-[10px] py-0 px-1.5">
+                          Failed
+                        </Badge>
+                      )}
+                    </div>
 
-      {/* Execution Dialog */}
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                      <span>
+                        <span className="font-semibold text-foreground">Target: </span>
+                        <code className="text-primary font-mono text-[11px] px-1 py-0.5 rounded bg-muted/60">
+                          {item.targetValue}
+                        </code>
+                      </span>
+                      {item.executedBy && (
+                        <span>
+                          <span className="font-semibold text-foreground">By: </span>
+                          {item.executedBy}
+                        </span>
+                      )}
+                      <span>
+                        <span className="font-semibold text-foreground">Time: </span>
+                        {format(new Date(item.executedAt), 'MMM dd, yyyy, h:mm:ss a')}
+                      </span>
+                    </div>
+
+                    {item.reason && (
+                      <p className="text-xs text-foreground/80 mt-1">
+                        <span className="font-semibold text-muted-foreground mr-1">Reason:</span>
+                        {item.reason}
+                      </p>
+                    )}
+                  </div>
+
+                  {/* Quick Action Button for Blocked IPs */}
+                  {item.actionId === 'block_ip' && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => unblockMutation.mutate(item.targetValue)}
+                      disabled={unblockMutation.isPending}
+                      className="text-xs h-7 text-muted-foreground hover:text-foreground self-start md:self-center"
+                    >
+                      <Unlock className="w-3 h-3 mr-1" />
+                      Unblock
+                    </Button>
+                  )}
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="text-center py-12 text-muted-foreground text-xs">
+              No automated responses executed yet.
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Execution Confirmation Modal */}
       <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
@@ -622,21 +620,21 @@ export default function ResponsePage() {
 
             <div className="space-y-1.5">
               <Label htmlFor="target-input">
-                Target Value (IP Address, Hostname, or Process Name)
+                Target Value (IP Address, Hostname, Account, or Process Name)
               </Label>
               <Input
                 id="target-input"
-                placeholder="e.g. 192.168.56.106 or ubuntu-victim-srv01"
+                placeholder="e.g. 192.168.56.106, ubuntu-victim-srv01, or svc_backup2"
                 value={targetValue}
                 onChange={(e) => setTargetValue(e.target.value)}
               />
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="reason-input">Incident / Triage Reason</Label>
+              <Label htmlFor="reason-input">Incident / Justification Reason</Label>
               <Textarea
                 id="reason-input"
-                placeholder="Justify why this containment action is required (e.g. repeated Nmap recon from Kali)..."
+                placeholder="Justify why this containment action is required (e.g. Suspicious brute force attempts detected by SOC)..."
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
                 rows={2}
@@ -658,6 +656,20 @@ export default function ResponsePage() {
                   ? `sudo iptables -P INPUT DROP && sudo iptables -A INPUT -p tcp --dport 22 -j ACCEPT`
                   : selectedAction?.id === 'kill_process'
                   ? `sudo kill -9 $(pgrep -f ${targetValue || '<PROCESS>'})`
+                  : selectedAction?.id === 'disable_user'
+                  ? `sudo usermod -L ${targetValue || '<USERNAME>'} && sudo pkill -u ${targetValue || '<USERNAME>'}`
+                  : selectedAction?.id === 'reset_password'
+                  ? `sudo chage -d 0 ${targetValue || '<USERNAME>'}`
+                  : selectedAction?.id === 'restart_service'
+                  ? `sudo systemctl restart ${targetValue || '<SERVICE>'}`
+                  : selectedAction?.id === 'send_slack'
+                  ? `curl -X POST -H 'Content-type: application/json' --data '{"text":"SmartSOC Alert: ${targetValue || '<ALERT>'}"}' $SLACK_WEBHOOK_URL`
+                  : selectedAction?.id === 'send_email'
+                  ? `mail -s "SmartSOC Alert" ${targetValue || '<EMAIL>'} < /tmp/alert.txt`
+                  : selectedAction?.id === 'execute_playbook'
+                  ? `ansible-playbook /opt/smartsoc/playbooks/${targetValue || '<PLAYBOOK>'}.yml`
+                  : selectedAction?.id === 'collect_forensics'
+                  ? `sudo tar -czf /tmp/forensics-${Date.now()}.tar.gz /var/log/ /etc/passwd`
                   : `echo "Executing ${selectedAction?.name} on ${targetValue || '<TARGET>'}"`}
               </pre>
             </div>

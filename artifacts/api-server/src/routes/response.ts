@@ -38,7 +38,7 @@ const AVAILABLE_ACTIONS = [
   {
     id: "block_ip",
     name: "Block IP Address",
-    description: "Add malicious IP to firewall blocklist (iptables, Windows Defender Firewall, and Wazuh active-response)",
+    description: "Add IP to firewall blocklist (iptables/pf/Windows Firewall)",
     category: "network",
     requiresApproval: false,
     isHighRisk: false,
@@ -46,72 +46,88 @@ const AVAILABLE_ACTIONS = [
   {
     id: "unblock_ip",
     name: "Unblock IP Address",
-    description: "Remove IP from active firewall blocklist and restore perimeter routing",
+    description: "Remove IP from active firewall blocklist",
     category: "network",
     requiresApproval: false,
     isHighRisk: false,
   },
   {
     id: "isolate_host",
-    name: "Isolate Endpoint / Host",
-    description: "Quarantine endpoint from network — sever all inbound/outbound traffic except secure SOC management tunnel",
+    name: "Isolate Host",
+    description: "Quarantine host from network — all traffic blocked except management",
     category: "network",
     requiresApproval: true,
     isHighRisk: true,
   },
   {
     id: "kill_process",
-    name: "Terminate Malicious Process",
-    description: "Kill unauthorized or suspicious execution process (e.g. reverse shell, cryptominer) on target host",
+    name: "Kill Process",
+    description: "Terminate a malicious process by PID or name on target host",
     category: "process",
     requiresApproval: true,
     isHighRisk: true,
   },
   {
     id: "disable_user",
-    name: "Disable Compromised Account",
-    description: "Lock out compromised user account or SSH key to prevent lateral movement",
+    name: "Disable User Account",
+    description: "Disable Active Directory or local user account",
     category: "user",
     requiresApproval: true,
     isHighRisk: true,
   },
   {
     id: "reset_password",
-    name: "Force Credential Invalidation",
-    description: "Invalidate active session tokens and force immediate password reset upon next login",
+    name: "Force Password Reset",
+    description: "Force password reset for a user account on next login",
     category: "user",
     requiresApproval: false,
     isHighRisk: false,
   },
   {
     id: "restart_service",
-    name: "Restart Hardened Service",
-    description: "Safely restart compromised daemon (e.g. nginx, sshd, elasticsearch) with sanitized config",
+    name: "Restart Service",
+    description: "Restart a specific service on the target host",
     category: "service",
     requiresApproval: false,
     isHighRisk: false,
   },
   {
-    id: "collect_forensics",
-    name: "Collect Endpoint Forensic Artifacts",
-    description: "Trigger automated memory snapshot, process list, and auth log archive for forensic analysis",
-    category: "process",
+    id: "send_email",
+    name: "Send Email Alert",
+    description: "Send email notification to security team or stakeholders",
+    category: "notification",
     requiresApproval: false,
     isHighRisk: false,
   },
   {
-    id: "send_email",
-    name: "Send Emergency SOC Broadcast",
-    description: "Send high-priority email notification to incident response commander and CISO",
+    id: "send_slack",
+    name: "Send Slack Notification",
+    description: "Post alert to configured Slack channel",
     category: "notification",
     requiresApproval: false,
     isHighRisk: false,
   },
   {
     id: "create_incident",
-    name: "Escalate to Major Incident",
-    description: "Automatically create an incident ticket linked to active attack sequence with SLA tracking",
+    name: "Create Incident",
+    description: "Automatically create an incident from the current alert",
     category: "incident",
+    requiresApproval: false,
+    isHighRisk: false,
+  },
+  {
+    id: "execute_playbook",
+    name: "Execute Response Playbook",
+    description: "Run a pre-configured automated response playbook",
+    category: "incident",
+    requiresApproval: true,
+    isHighRisk: true,
+  },
+  {
+    id: "collect_forensics",
+    name: "Collect Forensic Data",
+    description: "Trigger remote forensic data collection on target host (memory, logs, processes)",
+    category: "process",
     requiresApproval: false,
     isHighRisk: false,
   },
@@ -221,6 +237,20 @@ router.post("/response/actions", requireAuth, async (req, res): Promise<void> =>
       .where(sql`${assetsTable.ipAddress} = ${targetValue} OR ${assetsTable.hostname} = ${targetValue}`);
   } else if (actionId === "kill_process") {
     generatedCliCommand = `sudo kill -9 $(pgrep -f ${targetValue})`;
+  } else if (actionId === "disable_user") {
+    generatedCliCommand = `sudo usermod -L ${targetValue} && sudo pkill -u ${targetValue}`;
+  } else if (actionId === "reset_password") {
+    generatedCliCommand = `sudo chage -d 0 ${targetValue}`;
+  } else if (actionId === "restart_service") {
+    generatedCliCommand = `sudo systemctl restart ${targetValue}`;
+  } else if (actionId === "send_email") {
+    generatedCliCommand = `mail -s "SmartSOC Alert" ${targetValue} < /tmp/alert.txt`;
+  } else if (actionId === "send_slack") {
+    generatedCliCommand = `curl -X POST -H 'Content-type: application/json' --data '{"text":"SmartSOC Alert for ${targetValue}"}' $SLACK_WEBHOOK_URL`;
+  } else if (actionId === "create_incident") {
+    generatedCliCommand = `curl -X POST /api/incidents -d '{"title":"Incident from Response Action","target":"${targetValue}"}'`;
+  } else if (actionId === "execute_playbook") {
+    generatedCliCommand = `ansible-playbook /opt/smartsoc/playbooks/${targetValue}.yml`;
   } else if (actionId === "collect_forensics") {
     generatedCliCommand = `sudo tar -czf /tmp/forensics-${Date.now()}.tar.gz /var/log/ /etc/passwd`;
   }
