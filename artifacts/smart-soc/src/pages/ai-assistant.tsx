@@ -19,6 +19,8 @@ import {
   Lock,
   ArrowRight,
   Activity,
+  Smartphone,
+  HelpCircle,
 } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -57,37 +59,25 @@ export default function AiAssistantPage() {
     {
       id: 'welcome',
       role: 'assistant',
-      content: `### 🛡️ SmartSOC AI Security Operations Assistant
+      content: `### 👋 Welcome to SmartSOC AI Assistant
 
-I am your autonomous SOC Tier-3 co-pilot, monitoring security events across your network endpoints, servers, and connected physical biometric devices.
+I am your intelligent security and technology assistant powered by Gemini. You can ask me **anything**—from everyday smartphone app permissions and digital privacy, to network defense, incident triage, and Linux/Windows troubleshooting.
 
-**Active SOC Threat Posture:**
-- **Integrated Sensors:** Suricata Network IDS, Wazuh Host EDR, and Physical IoT Scanner
-- **Threat Correlation:** Real-time multi-stage attack detection and alert prioritization
-- **SOAR Automated Mitigations:** Perimeter firewall drops (iptables/netsh), endpoint quarantine, and service isolation
+**What I Can Help You With:**
+- **App Privacy & Permissions:** Camera, microphone, and location permission audits.
+- **Threat & Alert Triage:** Summarizing security logs, Nmap probes, and brute-force attacks.
+- **Incident Response:** Practical containment steps and copyable firewall rules.
+- **General Tech & Coding:** Network commands, script analysis, and security hardening.
 
-Select a quick triage prompt below or ask about any alert, suspicious IP address, or containment playbook.`,
-      engine: 'SmartSOC Autonomous Intelligence',
+Type your question below or click one of the suggested prompts to get started.`,
+      engine: 'SmartSOC AI',
       timestamp: new Date(),
-      actionCards: [
-        {
-          id: 'view_response',
-          label: 'Open SOAR Response Center',
-          href: '/response',
-          variant: 'default',
-        },
-        {
-          id: 'view_alerts',
-          label: 'Inspect Active Alerts',
-          href: '/alerts',
-          variant: 'outline',
-        },
-      ],
+      actionCards: [],
       suggestions: [
-        'Summarize the most recent alert',
-        'Analyze latest reconnaissance probes',
-        'Triage credential and SSH brute force attacks',
-        'Explain biometric physical access correlation',
+        'An app is asking for camera permissions unnecessarily, what should I do?',
+        'Summarize the most recent alert in SmartSOC',
+        'How do I detect hidden spyware or malware on a phone?',
+        'How do I block an attacker IP using iptables?',
       ],
     },
   ]);
@@ -139,7 +129,7 @@ Select a quick triage prompt below or ask about any alert, suspicious IP address
         id: `ai-${Date.now()}`,
         role: 'assistant',
         content: data.message,
-        engine: data.engine || 'SmartSOC Autonomous Engine',
+        engine: data.engine || 'SmartSOC AI',
         timestamp: new Date(data.timestamp || Date.now()),
         actionCards: data.actionCards || [],
         suggestions: data.suggestions || [],
@@ -152,7 +142,7 @@ Select a quick triage prompt below or ask about any alert, suspicious IP address
         {
           id: `ai-err-${Date.now()}`,
           role: 'assistant',
-          content: `### ⚠️ Connection Notice\nCould not communicate with the backend: ${err.message || 'Please check your connection.'}`,
+          content: `### ⚠️ Notice\nCould not reach the AI service: ${err.message || 'Please check your connection.'}`,
           engine: 'System Notice',
           timestamp: new Date(),
         },
@@ -195,7 +185,7 @@ Select a quick triage prompt below or ask about any alert, suspicious IP address
             id: `sys-${Date.now()}`,
             role: 'assistant',
             content: `### ✅ SOAR Action Executed: ${card.label}\n\nTarget \`${card.targetValue}\` successfully contained.\n\n\`\`\`bash\n${data.generatedCommand || '# Command applied'}\n\`\`\``,
-            engine: 'SmartSOC SOAR Engine',
+            engine: 'SmartSOC SOAR',
             timestamp: new Date(),
           },
         ]);
@@ -209,24 +199,24 @@ Select a quick triage prompt below or ask about any alert, suspicious IP address
 
   const quickPrompts = [
     {
+      title: 'App Camera Permission Help',
+      prompt: 'If an app is asking for camera permissions unnecessarily, what should I do?',
+      icon: Smartphone,
+    },
+    {
       title: 'Summarize Last Alert',
       prompt: 'Summarize the last alert and tell me what actions to take',
       icon: ShieldAlert,
     },
     {
-      title: 'Analyze Network Reconnaissance',
-      prompt: 'Analyze active port scanning and reconnaissance probes from network alerts',
+      title: 'Check Spyware on Devices',
+      prompt: 'How do I detect hidden spyware or unauthorized tracking apps on a phone or laptop?',
+      icon: HelpCircle,
+    },
+    {
+      title: 'SSH & Credential Security',
+      prompt: 'How can I protect an SSH server from brute-force dictionary attacks?',
       icon: Terminal,
-    },
-    {
-      title: 'SSH & Credential Attacks',
-      prompt: 'Triage SSH brute-force attack attempts and recommend host hardening steps',
-      icon: AlertTriangle,
-    },
-    {
-      title: 'Biometric IoT Physical Security',
-      prompt: 'Explain how Mantra MFS100 biometric fingerprint scans correlate with digital endpoint access in SmartSOC',
-      icon: Radio,
     },
   ];
 
@@ -240,25 +230,21 @@ Select a quick triage prompt below or ask about any alert, suspicious IP address
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <div className="flex items-center gap-2">
-            <h1 className="text-3xl font-bold tracking-tight">AI Security Assistant</h1>
+            <h1 className="text-3xl font-bold tracking-tight">AI Assistant</h1>
             <Badge variant="outline" className="bg-primary/10 text-primary border-primary/30 text-xs gap-1">
               <Sparkles className="w-3.5 h-3.5" />
-              Autonomous Tier-3 SOC Co-Pilot
+              SmartSOC AI Chat
             </Badge>
           </div>
           <p className="text-muted-foreground mt-0.5 text-xs sm:text-sm">
-            Live threat triage, MITRE ATT&CK technique mapping, and actionable containment guidance.
+            Ask any question — smartphone app privacy, threat analysis, troubleshooting, or SOC incident response.
           </p>
         </div>
 
         <div className="flex items-center gap-2">
           <Badge variant="outline" className="text-xs bg-emerald-500/10 text-emerald-500 border-emerald-500/30 gap-1.5 py-1">
             <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse inline-block" />
-            Live SOC Stream Active
-          </Badge>
-          <Badge variant="secondary" className="text-xs text-muted-foreground px-2.5 py-1 hidden sm:inline-flex gap-1">
-            <Activity className="w-3 h-3 text-primary" />
-            Real-Time IDS & EDR Ingestion
+            AI Online
           </Badge>
         </div>
       </div>
@@ -311,7 +297,7 @@ Select a quick triage prompt below or ask about any alert, suspicious IP address
                   <MarkdownMessage content={msg.content} />
                 )}
 
-                {/* Interactive Action Buttons */}
+                {/* Interactive Action Buttons (If Present) */}
                 {msg.actionCards && msg.actionCards.length > 0 && (
                   <div className="pt-3 border-t border-border/50 space-y-2">
                     <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
@@ -369,7 +355,7 @@ Select a quick triage prompt below or ask about any alert, suspicious IP address
               </div>
               <div className="rounded-2xl rounded-tl-none bg-muted/40 border border-border/80 px-4 py-3 text-xs text-muted-foreground flex items-center gap-2">
                 <Sparkles className="w-3.5 h-3.5 text-primary animate-spin" />
-                <span>SmartSOC Intelligence analyzing telemetry & preparing action plan...</span>
+                <span>Thinking...</span>
               </div>
             </div>
           )}
@@ -380,7 +366,7 @@ Select a quick triage prompt below or ask about any alert, suspicious IP address
         {/* Quick Triage Bar */}
         <div className="px-4 py-2 bg-muted/20 border-t border-border/60 overflow-x-auto flex items-center gap-2 no-scrollbar">
           <span className="text-[11px] font-semibold text-muted-foreground whitespace-nowrap uppercase tracking-wider flex items-center gap-1">
-            <Zap className="w-3 h-3 text-amber-500" /> Quick Triage:
+            <Zap className="w-3 h-3 text-amber-500" /> Ideas:
           </span>
           {quickPrompts.map((qp, idx) => (
             <Button
@@ -399,7 +385,7 @@ Select a quick triage prompt below or ask about any alert, suspicious IP address
         {/* Chat Input */}
         <div className="p-3 sm:p-4 bg-card border-t border-border flex items-center gap-2">
           <Input
-            placeholder="Ask: 'Summarize last alert', 'How to contain threat', 'Generate iptables rule'..."
+            placeholder="Type any question — app permissions, malware, network security, or anything..."
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => {
