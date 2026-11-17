@@ -753,7 +753,8 @@ export default function SettingsPage() {
               </div>
 
               <div className="pt-2 flex items-center justify-between border-t border-border/50">
-                <span className="text-[10px] text-muted-foreground">
+                <span className="text-[10px] text-muted-foreground flex items-center gap-1.5 font-medium">
+                  <img src="/favicon.png" alt="SmartSOC" className="w-4 h-4 rounded object-cover" />
                   SmartSOC Production Engine v2.4
                 </span>
                 <Button

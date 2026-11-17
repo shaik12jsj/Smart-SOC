@@ -46,18 +46,18 @@ export default function RegisterPage() {
       <Card className="w-full max-w-md border-card-border bg-card">
         <CardHeader className="text-center space-y-4">
           <div className="flex justify-center">
-            <div className="w-16 h-16 rounded-lg overflow-hidden flex items-center justify-center">
+            <div className="w-20 h-20 rounded-2xl overflow-hidden shadow-2xl border border-primary/30 flex items-center justify-center bg-card ring-4 ring-primary/10">
               <img
                 src="/favicon.png"
-                alt="Smart SOC"
+                alt="SmartSOC Logo"
                 className="w-full h-full object-cover"
               />
             </div>
           </div>
           <div>
-            <CardTitle className="text-2xl font-bold">Create Account</CardTitle>
-            <CardDescription className="text-muted-foreground mt-2">
-              Join the Smart SOC team
+            <CardTitle className="text-2xl font-bold tracking-tight">Create Account</CardTitle>
+            <CardDescription className="text-muted-foreground mt-1.5 text-xs">
+              Join the SmartSOC Security Operations Team
             </CardDescription>
           </div>
         </CardHeader>

@@ -223,7 +223,10 @@ Type your question below or click one of the suggested prompts to get started.`,
       {/* Top Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg overflow-hidden border border-primary/30 shadow-sm flex-shrink-0">
+              <img src="/favicon.png" alt="SmartSOC" className="w-full h-full object-cover" />
+            </div>
             <h1 className="text-3xl font-bold tracking-tight">AI Assistant</h1>
             <Badge variant="outline" className="bg-primary/10 text-primary border-primary/30 text-xs gap-1">
               <Sparkles className="w-3.5 h-3.5" />
@@ -253,13 +256,17 @@ Type your question below or click one of the suggested prompts to get started.`,
             >
               {/* Avatar Icon */}
               <div
-                className={`w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 ${
+                className={`w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 overflow-hidden shadow-sm ${
                   msg.role === 'user'
                     ? 'bg-primary text-primary-foreground'
-                    : 'bg-primary/20 text-primary'
+                    : 'border border-primary/30 bg-card'
                 }`}
               >
-                {msg.role === 'user' ? <User className="w-4 h-4" /> : <Bot className="w-4 h-4" />}
+                {msg.role === 'user' ? (
+                  <User className="w-4 h-4" />
+                ) : (
+                  <img src="/favicon.png" alt="SmartSOC AI" className="w-full h-full object-cover" />
+                )}
               </div>
 
               {/* Message Bubble */}

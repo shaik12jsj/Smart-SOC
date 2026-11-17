@@ -103,27 +103,32 @@ export function AppSidebar() {
       )}
       data-testid="sidebar"
     >
-      <div className="h-16 flex items-center justify-between px-4 border-b border-sidebar-border">
-        {!collapsed && (
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 bg-primary rounded flex items-center justify-center">
-              <ShieldAlert className="w-5 h-5 text-primary-foreground" />
+      <div className="h-16 flex items-center justify-between px-3 border-b border-sidebar-border gap-2">
+        {!collapsed ? (
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-lg overflow-hidden flex-shrink-0 shadow-sm border border-primary/25">
+              <img src="/favicon.png" alt="SmartSOC Logo" className="w-full h-full object-cover" />
             </div>
-            <span className="font-bold text-lg tracking-tight">Smart SOC</span>
+            <span className="font-bold text-base tracking-tight truncate text-foreground">Smart SOC</span>
           </div>
+        ) : (
+          <button
+            type="button"
+            className="w-8 h-8 rounded-lg overflow-hidden flex-shrink-0 shadow-sm border border-primary/25 cursor-pointer mx-auto hover:opacity-90 transition-opacity"
+            onClick={() => setCollapsed(false)}
+            title="Expand SmartSOC Sidebar"
+          >
+            <img src="/favicon.png" alt="SmartSOC Logo" className="w-full h-full object-cover" />
+          </button>
         )}
         <Button
           variant="ghost"
           size="icon"
           onClick={() => setCollapsed(!collapsed)}
-          className={cn('hover:bg-sidebar-accent', collapsed && 'mx-auto')}
+          className={cn('hover:bg-sidebar-accent h-7 w-7 flex-shrink-0', collapsed && 'hidden')}
           data-testid="button-toggle-sidebar"
         >
-          {collapsed ? (
-            <ChevronRight className="w-4 h-4" />
-          ) : (
-            <ChevronLeft className="w-4 h-4" />
-          )}
+          <ChevronLeft className="w-4 h-4" />
         </Button>
       </div>
 
