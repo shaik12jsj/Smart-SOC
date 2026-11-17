@@ -74,10 +74,10 @@ Type your question below or click one of the suggested prompts to get started.`,
       timestamp: new Date(),
       actionCards: [],
       suggestions: [
-        'An app is asking for camera permissions unnecessarily, what should I do?',
+        'What do you think of all the alerts on SmartSOC and what will you rate this app?',
+        'If an app is asking for camera permissions unnecessarily, what should I do?',
+        'How can I connect 10 employee laptops to SmartSOC in the real world?',
         'Summarize the most recent alert in SmartSOC',
-        'How do I detect hidden spyware or malware on a phone?',
-        'How do I block an attacker IP using iptables?',
       ],
     },
   ]);
@@ -199,6 +199,16 @@ Type your question below or click one of the suggested prompts to get started.`,
 
   const quickPrompts = [
     {
+      title: 'App Rating & Alert Review',
+      prompt: 'What do you think of all the alerts that are on smartsoc and what will you rate this app?',
+      icon: Sparkles,
+    },
+    {
+      title: 'Real-World Multi-Device Setup',
+      prompt: 'How can I connect 10 employee laptops to SmartSOC in the real world?',
+      icon: TrendingUp,
+    },
+    {
       title: 'App Camera Permission Help',
       prompt: 'If an app is asking for camera permissions unnecessarily, what should I do?',
       icon: Smartphone,
@@ -207,16 +217,6 @@ Type your question below or click one of the suggested prompts to get started.`,
       title: 'Summarize Last Alert',
       prompt: 'Summarize the last alert and tell me what actions to take',
       icon: ShieldAlert,
-    },
-    {
-      title: 'Check Spyware on Devices',
-      prompt: 'How do I detect hidden spyware or unauthorized tracking apps on a phone or laptop?',
-      icon: HelpCircle,
-    },
-    {
-      title: 'SSH & Credential Security',
-      prompt: 'How can I protect an SSH server from brute-force dictionary attacks?',
-      icon: Terminal,
     },
   ];
 
