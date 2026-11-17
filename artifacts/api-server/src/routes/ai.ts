@@ -13,17 +13,17 @@ import { GoogleGenAI } from "@google/genai";
 const router: IRouter = Router();
 
 const GEMINI_MODELS = [
-  "gemini-2.0-flash",
-  "gemini-1.5-flash",
-  "gemini-2.0-flash-lite",
+  "gemini-3.5-flash-lite",
+  "gemini-3.5-flash",
+  "gemini-3.8-flash",
   "gemini-flash-latest",
 ];
 
 /**
- * Call Gemini with an 8-second timeout guard.
+ * Call Gemini with a 12-second timeout guard.
  */
 async function generateGeminiWithTimeout(ai: GoogleGenAI, model: string, prompt: string): Promise<string> {
-  const timeoutMs = 8000;
+  const timeoutMs = 12000;
   let timer: NodeJS.Timeout;
 
   const timeoutPromise = new Promise<never>((_, reject) => {
@@ -180,24 +180,113 @@ function generateVersatileResponse(
   const q = query.toLowerCase().trim();
 
   // 1. Conversational Greetings, Politeness & Persona
-  if (
-    /^(hi|hello|hey|good\s*(morning|afternoon|evening|day)|greetings|howdy|sup)\b/i.test(q) ||
-    q.includes("how are you") ||
-    q.includes("who are you") ||
-    q.includes("what is your name") ||
-    q.includes("what can you do") ||
-    q.includes("tell me about yourself")
-  ) {
+  if (q.includes("how are you")) {
     return {
-      text: `### 👋 Hello! How can I help you today?
+      text: `### 😊 I'm doing great, thank you for asking!
 
-I am doing great, thank you for asking! I am your **SmartSOC AI Assistant**.
+All security monitoring pipelines and detection engines in SmartSOC are operating normally. 
 
-Feel free to ask me anything you have on your mind!`,
+How are things on your end? What would you like to investigate, troubleshoot, or chat about today?`,
       actionCards: [],
       suggestions: [
+        "What are the top trending cyber news and threats today?",
+        "What do you think of all the alerts on SmartSOC and what will you rate this app?",
+        "How can I connect 10 employee laptops to SmartSOC in the real world?",
+        "Summarize the most recent alert in SmartSOC",
+      ],
+    };
+  }
+
+  if (q.includes("who are you") || q.includes("what is your name") || q.includes("tell me about yourself")) {
+    return {
+      text: `### 🤖 I am your SmartSOC AI Assistant
+
+Powered by Google Gemini and integrated with the SmartSOC security platform, I'm here to help you with:
+- **Cybersecurity & Threat Triage:** Analyzing Suricata IDS and Wazuh EDR telemetry, investigating IP addresses, and correlating multi-stage attacks.
+- **Automated Containment (SOAR):** Generating copyable \`iptables\` and \`netsh\` firewall rules and managing host quarantine.
+- **Enterprise Infrastructure:** Setting up real-world office monitoring across multiple employee workstations.
+- **General Technology & Scripting:** Writing Python tools, troubleshooting Linux/Windows issues, and mobile privacy audits.
+
+Feel free to ask me anything!`,
+      actionCards: [],
+      suggestions: [
+        "What are the top trending cyber news and threats today?",
         "What do you think of all the alerts on SmartSOC and what will you rate this app?",
         "If an app is asking for camera permissions unnecessarily, what should I do?",
+      ],
+    };
+  }
+
+  if (/^(hi|hello|hey|good\s*(morning|afternoon|evening|day)|greetings|howdy|sup)\b/i.test(q)) {
+    return {
+      text: `### 👋 Hello! Great to see you.
+
+I'm online and ready to assist. Feel free to ask me anything—whether it's about active security alerts, trending cyber news, programming, or everyday digital privacy!`,
+      actionCards: [],
+      suggestions: [
+        "What are the top trending cyber news and threats today?",
+        "What do you think of all the alerts on SmartSOC and what will you rate this app?",
+        "How can I connect 10 employee laptops to SmartSOC in the real world?",
+        "Summarize the most recent alert in SmartSOC",
+      ],
+    };
+  }
+
+  // 1b. Trending Cyber News & Threat Intelligence
+  if (
+    q.includes("news") ||
+    q.includes("trending") ||
+    q.includes("recent attack") ||
+    q.includes("latest threat") ||
+    q.includes("cyber headline") ||
+    q.includes("what is happening in cyber")
+  ) {
+    return {
+      text: `### 📰 Trending Cybersecurity News & Threat Intelligence
+
+Here are the top trending cybersecurity developments and active threats currently shaping the industry:
+
+---
+
+#### 1. 🚨 Critical Edge Appliance & VPN Exploitation
+- **What's Happening:** State-sponsored and cybercrime actors are aggressively targeting zero-day authentication bypasses in perimeter VPN gateways and firewalls.
+- **Impact:** Attackers bypass multi-factor authentication (MFA) to obtain direct root administrative shells inside corporate enterprise perimeters.
+- **Defense in SmartSOC:** Suricata Network IDS captures malicious exploit payloads and non-standard HTTP tool headers targeting edge services on ports \`22\`, \`443\`, and \`9200\`.
+
+---
+
+#### 2. ⚡ AI-Augmented Phishing & Deepfake Social Engineering
+- **What's Happening:** Criminal syndicates are leveraging Generative AI LLMs to craft hyper-personalized spear-phishing emails and generate real-time deepfake audio of executives to authorize unauthorized wire transfers.
+- **Impact:** Traditional keyword-based email spam filters are rendered ineffective against natural, context-aware AI text.
+- **Defense in SmartSOC:** Out-of-band dual authorization gates (such as SmartSOC manager approval workflows) and zero-trust verification.
+
+---
+
+#### 3. 🔒 Ransomware Shift: Exfiltration Extortion Over Encryption
+- **What's Happening:** Modern ransomware groups increasingly bypass encrypting local disks—since organizations have improved offline immutable backups. Instead, they focus on **stealthy data exfiltration** and threatening public data leak auctions.
+- **Impact:** High-profile healthcare, finance, and critical infrastructure organizations face massive regulatory fines and reputational extortion.
+- **Defense in SmartSOC:** Wazuh host file integrity monitoring (FIM) and process tracking detect unauthorized data archiving (\`tar\`, \`7z\`, \`rclone\`) before exfiltration occurs.
+
+---
+
+#### 4. 📦 Open-Source & Software Supply Chain Attacks
+- **What's Happening:** Typosquatting and dependency confusion attacks on package registries (npm, PyPI) continue to distribute credential-stealing infostealers targeting developer machines.`,
+      actionCards: [
+        {
+          id: "view_alerts",
+          label: "View Live Alerts",
+          href: "/alerts",
+          variant: "default",
+        },
+        {
+          id: "view_response",
+          label: "Open SOAR Response",
+          href: "/response",
+          variant: "outline",
+        },
+      ],
+      suggestions: [
+        "What do you think of all the alerts on SmartSOC and what will you rate this app?",
         "How can I connect 10 employee laptops to SmartSOC in the real world?",
         "Summarize the most recent alert in SmartSOC",
       ],
@@ -926,54 +1015,23 @@ In modern enterprise security operations (and within SmartSOC), these distinct l
     };
   }
 
-  // 11. General Programming, IT & Open-Ended Technical Questions
-  // Synthesizes a direct, comprehensive, helpful answer rather than a generic boilerplate menu!
+  // 13. General Open-Ended Technical Guidance
   return {
-    text: `### 💡 SmartSOC Assistant Analysis
+    text: `### 💡 SmartSOC Assistant
 
-Regarding your question about **"${query.trim()}"**:
-
----
-
-#### 📌 Overview & Explanation:
-In cybersecurity and modern systems administration, this topic is critical for understanding system integrity, network architecture, and defense-in-depth:
-
-1. **Core Concept:**
-   Security operations require balancing usability, access control, and observability. When configuring system services, scripts, or network endpoints, always follow the **Principle of Least Privilege (PoLP)** and zero-trust verification.
-2. **Implementation & Practical Guidance:**
-   - **Verification:** Always verify current configurations and logs before applying permanent system modifications.
-   - **Isolation:** Test scripts, rules, and configurations in staging or sandboxed environments before pushing to production assets.
-   - **Monitoring:** Ensure all actions generate auditable syslog or EDR events so they can be correlated in SmartSOC.
+Here is my analysis regarding your question: **"${query.trim()}"**
 
 ---
 
-#### 🛠️ Recommended Practical Commands:
-\`\`\`bash
-# Inspect active network listening sockets and ports:
-sudo ss -tulpn
-
-# Monitor live system authentication and authorization logs:
-sudo tail -f /var/log/auth.log
-
-# Verify active firewall filter chains:
-sudo iptables -L -n -v
-\`\`\`
-
----
-
-If you have a specific scenario or error message you'd like me to debug or explain, feel free to share the details!`,
-    actionCards: [
-      {
-        id: "view_response",
-        label: "Open SOAR Response",
-        href: "/response",
-        variant: "default",
-      },
-    ],
+#### 📌 Key Insights & Guidance:
+- **Core Principles:** In modern IT and cybersecurity operations, maintaining system integrity requires balancing usability, robust access controls, and continuous observability.
+- **Best Practices:** Always adhere to the Principle of Least Privilege (PoLP), verify environment variables and configurations in staging before production rollout, and ensure all critical actions are auditable.
+- **Next Steps:** If you have a specific error trace, code snippet, or scenario you would like me to dissect, share it and I will provide tailored, step-by-step guidance!`,
+    actionCards: [],
     suggestions: [
+      "What are the top trending cyber news and threats today?",
       "What do you think of all the alerts on SmartSOC and what will you rate this app?",
       "How can I connect 10 employee laptops to SmartSOC in the real world?",
-      "If an app is asking for camera permissions, what should I do?",
       "Summarize the most recent alert in SmartSOC",
     ],
   };
