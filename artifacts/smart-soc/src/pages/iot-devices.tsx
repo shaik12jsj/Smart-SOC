@@ -25,11 +25,16 @@ import {
   Trash2,
   Pencil,
   ShieldAlert,
+  Download,
+  History,
+  FileSpreadsheet,
+  ChevronLeft,
 } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import {
   Select,
   SelectContent,
@@ -59,6 +64,17 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { format } from 'date-fns';
 import { toast } from 'sonner';
 
+function safeFormatDate(value: any, pattern: string, fallback = '—'): string {
+  if (!value) return fallback;
+  try {
+    const d = new Date(value);
+    if (isNaN(d.getTime())) return fallback;
+    return format(d, pattern);
+  } catch {
+    return fallback;
+  }
+}
+
 interface IotDevice {
   id: number;
   deviceId: string;
@@ -86,6 +102,14 @@ interface IotDeviceEvent {
   timestamp: string;
 }
 
+interface IotAuditLogEvent extends IotDeviceEvent {
+  deviceName?: string;
+  deviceIdentifier?: string;
+  deviceType?: string;
+  deviceManufacturer?: string;
+  deviceModel?: string;
+}
+
 interface IotTelemetry {
   id: number;
   deviceId: number;
@@ -94,13 +118,49 @@ interface IotTelemetry {
   recordedAt: string;
 }
 
+interface BiometricGalleryEntry {
+  id: string;
+  label: string;
+  quality: number;
+  nfiq: number;
+  enrolledAt: string;
+}
+
 const LOCAL_BRIDGE_URL = 'http://127.0.0.1:8088';
 
-export default function IotDevicesPage() {
+export default function IotDevicesPage({ defaultTab = 'fleet' }: { defaultTab?: 'fleet' | 'audit-log' } = {}) {
   const { user, token } = useAuth();
   const isAdmin = user?.role === 'admin';
   const queryClient = useQueryClient();
 
+  // Tab state (defaults to audit-log if route is /iot-logs or defaultTab is set)
+  const [activeTab, setActiveTab] = useState<'fleet' | 'audit-log'>(() => {
+    if (typeof window !== 'undefined') {
+      if (window.location.pathname === '/iot-logs') return 'audit-log';
+      const params = new URLSearchParams(window.location.search);
+      const tabParam = params.get('tab');
+      if (tabParam === 'audit-log') return 'audit-log';
+    }
+    return defaultTab;
+  });
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      if (window.location.pathname === '/iot-logs' || defaultTab === 'audit-log') {
+        setActiveTab('audit-log');
+      } else {
+        const params = new URLSearchParams(window.location.search);
+        const tabParam = params.get('tab');
+        if (tabParam === 'audit-log') {
+          setActiveTab('audit-log');
+        } else {
+          setActiveTab('fleet');
+        }
+      }
+    }
+  }, [defaultTab]);
+
+  // Fleet View Filters
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'online' | 'offline' | 'error'>('all');
   const [typeFilter, setTypeFilter] = useState<string>('all');
@@ -108,6 +168,20 @@ export default function IotDevicesPage() {
   const [isRegisterOpen, setIsRegisterOpen] = useState(false);
   const [isCapturing, setIsCapturing] = useState(false);
   const [bridgeConnected, setBridgeConnected] = useState<boolean | null>(null);
+
+  // Multi-Fingerprint Enrollment & Registry state
+  const [isEnrollDialogOpen, setIsEnrollDialogOpen] = useState(false);
+  const [enrollLabel, setEnrollLabel] = useState('');
+  const [isEnrolling, setIsEnrolling] = useState(false);
+  const [deletingCredentialId, setDeletingCredentialId] = useState<string | null>(null);
+
+  // Enterprise Audit Log View Filters & Pagination
+  const [auditPage, setAuditPage] = useState<number>(1);
+  const [auditLimit, setAuditLimit] = useState<number>(25);
+  const [auditDeviceFilter, setAuditDeviceFilter] = useState<string>('all');
+  const [auditStatusFilter, setAuditStatusFilter] = useState<string>('all');
+  const [auditSearch, setAuditSearch] = useState<string>('');
+  const [auditHoursFilter, setAuditHoursFilter] = useState<string>('all');
 
   // Admin device management state
   const [deviceToDelete, setDeviceToDelete] = useState<IotDevice | null>(null);
@@ -175,12 +249,90 @@ export default function IotDevicesPage() {
       return (await res.json()) as {
         device: IotDevice;
         recentEvents: IotDeviceEvent[];
+        totalEvents?: number;
         recentTelemetry: IotTelemetry[];
       };
     },
     enabled: selectedDeviceId !== null,
     refetchInterval: 4000,
   });
+
+  // Fetch unified enterprise IoT audit log events
+  const { data: auditEventsData, isLoading: isAuditLoading, refetch: refetchAuditEvents } = useQuery({
+    queryKey: ['iot-all-events', auditPage, auditLimit, auditDeviceFilter, auditStatusFilter, auditSearch, auditHoursFilter],
+    queryFn: async () => {
+      const params = new URLSearchParams();
+      params.set('page', String(auditPage));
+      params.set('limit', String(auditLimit));
+      if (auditDeviceFilter !== 'all') params.set('deviceId', auditDeviceFilter);
+      if (auditStatusFilter !== 'all') params.set('status', auditStatusFilter);
+      if (auditSearch.trim()) params.set('search', auditSearch.trim());
+      if (auditHoursFilter !== 'all') params.set('hours', auditHoursFilter);
+
+      const res = await fetch(`/api/iot/events?${params.toString()}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) throw new Error('Failed to load IoT events audit log');
+      return (await res.json()) as {
+        data: IotAuditLogEvent[];
+        total: number;
+        page: number;
+        limit: number;
+        totalPages: number;
+        stats: {
+          total: number;
+          success: number;
+          warning: number;
+          error: number;
+          info: number;
+        };
+      };
+    },
+    refetchInterval: 5000,
+  });
+
+  // Fetch authorized fingerprints gallery from local Mantra bridge
+  const { data: galleryData, refetch: refetchGallery } = useQuery({
+    queryKey: ['mantra-gallery'],
+    queryFn: async () => {
+      const res = await fetch(`${LOCAL_BRIDGE_URL}/gallery`);
+      if (!res.ok) throw new Error('Bridge unreachable');
+      return (await res.json()) as { success: boolean; gallery: BiometricGalleryEntry[] };
+    },
+    enabled: bridgeConnected === true,
+    refetchInterval: 4000,
+  });
+
+  const enrolledFingerprints = galleryData?.gallery || [];
+
+  // Export filtered audit log to CSV
+  const handleExportCSV = () => {
+    if (!auditEventsData?.data || auditEventsData.data.length === 0) {
+      toast.error('No events available to export');
+      return;
+    }
+    const headers = ['ID', 'Timestamp', 'Device Name', 'Device Identifier', 'Type', 'Status', 'Message', 'Metadata'];
+    const rows = auditEventsData.data.map((evt) => [
+      evt.id,
+      `"${safeFormatDate(evt.timestamp, 'yyyy-MM-dd hh:mm:ss a')}"`,
+      `"${(evt.deviceName || '').replace(/"/g, '""')}"`,
+      `"${evt.deviceIdentifier || ''}"`,
+      `"${(evt.eventType || '').replace(/"/g, '""')}"`,
+      `"${evt.status || ''}"`,
+      `"${(evt.sanitizedMessage || '').replace(/"/g, '""')}"`,
+      `"${JSON.stringify(evt.metadata || {}).replace(/"/g, '""')}"`,
+    ]);
+    const csvContent = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.setAttribute('download', `smartsoc-iot-audit-log-${Date.now()}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    toast.success('IoT Audit Log exported to CSV');
+  };
 
   // Register device mutation
   const registerMutation = useMutation({
@@ -296,10 +448,70 @@ export default function IotDevicesPage() {
     setIsDeleteDialogOpen(true);
   };
 
-  // Trigger fingerprint capture via local bridge
+  // Enroll new fingerprint with custom label
+  const handleEnrollFingerprint = async () => {
+    if (!enrollLabel.trim()) {
+      toast.error('Please enter a personnel name or finger label (e.g. "Umair - Right Thumb")');
+      return;
+    }
+    setIsEnrolling(true);
+    toast.info(`Place your finger on Mantra MFS100 to enroll for "${enrollLabel.trim()}"...`, { duration: 6000 });
+    try {
+      const res = await fetch(`${LOCAL_BRIDGE_URL}/enroll`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ label: enrollLabel.trim(), timeout: 12000 }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        toast.success(`Authorized Fingerprint Enrolled!`, {
+          description: `"${data.matchedPerson || enrollLabel.trim()}" (Quality: ${data.quality}%, NFIQ: ${data.nfiq}) saved to registry.`,
+        });
+        setIsEnrollDialogOpen(false);
+        setEnrollLabel('');
+        refetchGallery();
+        refetchSelected();
+        refetch();
+        refetchAuditEvents();
+      } else {
+        toast.error(`Enrollment failed: ${data.error || data.message || 'Timeout'}`);
+      }
+    } catch {
+      toast.error('Local device bridge unreachable. Ensure the Mantra agent is running on port 8088.');
+    } finally {
+      setIsEnrolling(false);
+    }
+  };
+
+  // Revoke / delete authorized fingerprint
+  const handleDeleteFingerprint = async (id: string, label: string) => {
+    setDeletingCredentialId(id);
+    try {
+      const res = await fetch(`${LOCAL_BRIDGE_URL}/gallery/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        toast.success('Biometric Credential Revoked', {
+          description: `"${label}" removed from authorized turnstile registry.`,
+        });
+        refetchGallery();
+        refetchSelected();
+        refetchAuditEvents();
+      } else {
+        toast.error(`Failed to remove credential: ${data.error || 'Unknown error'}`);
+      }
+    } catch {
+      toast.error('Local device bridge unreachable. Ensure the Mantra agent is running on port 8088.');
+    } finally {
+      setDeletingCredentialId(null);
+    }
+  };
+
+  // Trigger fingerprint capture / verification via local bridge
   const handleTriggerCapture = async (device: IotDevice) => {
     setIsCapturing(true);
-    toast.info('Starting scanner... Place your finger on the Mantra MFS100.', { duration: 4000 });
+    toast.info('Starting optical sensor... Place your finger on the Mantra MFS100.', { duration: 4000 });
     try {
       const res = await fetch(`${LOCAL_BRIDGE_URL}/capture`, {
         method: 'POST',
@@ -308,9 +520,20 @@ export default function IotDevicesPage() {
       });
       const data = await res.json();
       if (res.ok && data.success) {
-        toast.success(`Finger captured! Quality: ${data.quality}% | NFIQ: ${data.nfiq}`, {
-          description: 'Sanitized metadata recorded. Biometrics were discarded.',
-        });
+        if (data.authStatus === 'enrolled') {
+          toast.success('Authorized Master Fingerprint Enrolled!', {
+            description: `Quality: ${data.quality}% | NFIQ: ${data.nfiq}. This finger is now enrolled in the registry.`,
+          });
+          refetchGallery();
+        } else if (data.matched) {
+          toast.success(`Access Granted: ${data.matchedPerson || 'Authorized Personnel Verified'}!`, {
+            description: `Match Score: ${data.matchScore} | Quality: ${data.quality}% | Server Room Turnstile Unlocked.`,
+          });
+        } else {
+          toast.error('Access Denied: Unrecognized Biometric Identity!', {
+            description: `Template Mismatch (Best Score: ${data.matchScore || 0}). Verification failure logged to security audit trail.`,
+          });
+        }
       } else {
         toast.error(`Capture failed: ${data.error || data.message || 'Sensor timeout'}`);
       }
@@ -320,6 +543,7 @@ export default function IotDevicesPage() {
       setIsCapturing(false);
       refetchSelected();
       refetch();
+      refetchAuditEvents();
     }
   };
 
@@ -353,12 +577,13 @@ export default function IotDevicesPage() {
   const summary = devicesData?.summary || { total: 0, online: 0, offline: 0, error: 0 };
 
   const filteredDevices = devices.filter((device) => {
+    const q = search.toLowerCase();
     const matchesSearch =
-      device.name.toLowerCase().includes(search.toLowerCase()) ||
-      device.deviceId.toLowerCase().includes(search.toLowerCase()) ||
-      device.model.toLowerCase().includes(search.toLowerCase()) ||
-      device.manufacturer.toLowerCase().includes(search.toLowerCase()) ||
-      (device.serialNumber && device.serialNumber.toLowerCase().includes(search.toLowerCase()));
+      (device.name || '').toLowerCase().includes(q) ||
+      (device.deviceId || '').toLowerCase().includes(q) ||
+      (device.model || '').toLowerCase().includes(q) ||
+      (device.manufacturer || '').toLowerCase().includes(q) ||
+      (device.serialNumber ? device.serialNumber.toLowerCase().includes(q) : false);
 
     const matchesStatus = statusFilter === 'all' || device.connectionStatus === statusFilter;
     const matchesType = typeFilter === 'all' || device.deviceType === typeFilter;
@@ -378,7 +603,7 @@ export default function IotDevicesPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-3">
-            <h1 className="text-3xl font-bold tracking-tight">IoT Devices</h1>
+            <h1 className="text-3xl font-bold tracking-tight">IoT Devices & Physical Defense</h1>
             {bridgeConnected !== null && (
               <Badge
                 variant="outline"
@@ -393,14 +618,17 @@ export default function IotDevicesPage() {
             )}
           </div>
           <p className="text-muted-foreground mt-1">
-            Centralized telemetry, health monitoring, and edge-device management
+            Biometric physical access control, environmental telemetry, and full-volume hardware audit logging
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             variant="outline"
             size="sm"
-            onClick={() => refetch()}
+            onClick={() => {
+              refetch();
+              refetchAuditEvents();
+            }}
             className="border-card-border"
           >
             <RefreshCw className="w-4 h-4 mr-2" />
@@ -417,6 +645,21 @@ export default function IotDevicesPage() {
         </div>
       </div>
 
+      {/* Main Tabs Navigation */}
+      <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as any)} className="w-full">
+        <TabsList className="bg-muted/40 p-1 border border-card-border mb-4">
+          <TabsTrigger value="fleet" className="flex items-center gap-2 text-xs font-medium data-[state=active]:bg-card data-[state=active]:text-primary">
+            <Cpu className="w-4 h-4" />
+            Hardware Fleet ({devices.length})
+          </TabsTrigger>
+          <TabsTrigger value="audit-log" className="flex items-center gap-2 text-xs font-medium data-[state=active]:bg-card data-[state=active]:text-primary">
+            <History className="w-4 h-4" />
+            Activity & Forensic Logs ({auditEventsData?.total ?? '...'})
+          </TabsTrigger>
+        </TabsList>
+
+        {/* TAB 1: HARDWARE FLEET OVERVIEW */}
+        <TabsContent value="fleet" className="space-y-6 mt-0">
       {/* Summary Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <Card className="border-card-border bg-card">
@@ -611,7 +854,7 @@ export default function IotDevicesPage() {
                           </span>
                         </td>
                         <td className="py-3 px-4 text-xs text-muted-foreground">
-                          {device.lastSeen ? format(new Date(device.lastSeen), 'MMM dd, HH:mm:ss') : 'Never'}
+                          {device.lastSeen ? safeFormatDate(device.lastSeen, 'MMM dd, h:mm:ss a', 'Never') : 'Never'}
                         </td>
                         <td className="py-3 px-4 text-right">
                           <div className="flex items-center justify-end gap-1">
@@ -660,8 +903,356 @@ export default function IotDevicesPage() {
           )}
         </CardContent>
       </Card>
+    </TabsContent>
 
-      {/* Selected Device Details Drawer */}
+    {/* TAB 2: ALL ACTIVITY & FORENSIC AUDIT TRAIL */}
+    <TabsContent value="audit-log" className="space-y-6 mt-0">
+      {/* Audit Stats Breakdown */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+        <Card className="border-card-border bg-card">
+          <CardContent className="p-4">
+            <span className="text-xs text-muted-foreground font-medium block">Total Recorded</span>
+            <div className="text-2xl font-bold font-mono mt-1 text-foreground">
+              {auditEventsData?.stats?.total ?? 0}
+            </div>
+            <span className="text-[10px] text-muted-foreground">Permanent database logs</span>
+          </CardContent>
+        </Card>
+
+        <Card className="border-card-border bg-card">
+          <CardContent className="p-4">
+            <span className="text-xs text-muted-foreground font-medium block">Authorized / Normal</span>
+            <div className="text-2xl font-bold font-mono mt-1 text-emerald-400">
+              {auditEventsData?.stats?.success ?? 0}
+            </div>
+            <span className="text-[10px] text-emerald-400/80">Success events</span>
+          </CardContent>
+        </Card>
+
+        <Card className="border-card-border bg-card">
+          <CardContent className="p-4">
+            <span className="text-xs text-muted-foreground font-medium block">Warnings / Anomaly</span>
+            <div className="text-2xl font-bold font-mono mt-1 text-amber-400">
+              {auditEventsData?.stats?.warning ?? 0}
+            </div>
+            <span className="text-[10px] text-amber-400/80">Spoof & tamper alerts</span>
+          </CardContent>
+        </Card>
+
+        <Card className="border-card-border bg-card">
+          <CardContent className="p-4">
+            <span className="text-xs text-muted-foreground font-medium block">Hardware Errors</span>
+            <div className="text-2xl font-bold font-mono mt-1 text-rose-400">
+              {auditEventsData?.stats?.error ?? 0}
+            </div>
+            <span className="text-[10px] text-rose-400/80">Critical failures</span>
+          </CardContent>
+        </Card>
+
+        <Card className="border-card-border bg-card col-span-2 sm:col-span-1">
+          <CardContent className="p-4">
+            <span className="text-xs text-muted-foreground font-medium block">Telemetry Pulses</span>
+            <div className="text-2xl font-bold font-mono mt-1 text-primary">
+              {auditEventsData?.stats?.info ?? 0}
+            </div>
+            <span className="text-[10px] text-primary/80">Heartbeat & climate</span>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Audit Search & Multi-Filter Controls */}
+      <Card className="border-card-border bg-card">
+        <CardHeader className="p-4 pb-2">
+          <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
+            <div className="relative flex-1">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+              <Input
+                type="search"
+                placeholder="Search logs by keyword, employee ID, tamper alert, IP..."
+                value={auditSearch}
+                onChange={(e) => {
+                  setAuditSearch(e.target.value);
+                  setAuditPage(1);
+                }}
+                className="pl-9"
+              />
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {/* Device Filter */}
+              <Select
+                value={auditDeviceFilter}
+                onValueChange={(v) => {
+                  setAuditDeviceFilter(v);
+                  setAuditPage(1);
+                }}
+              >
+                <SelectTrigger className="w-44 text-xs">
+                  <SelectValue placeholder="All Devices" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All Devices</SelectItem>
+                  {devices.map((d) => (
+                    <SelectItem key={d.id} value={String(d.id)}>
+                      {d.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+
+              {/* Status Filter */}
+              <Select
+                value={auditStatusFilter}
+                onValueChange={(v) => {
+                  setAuditStatusFilter(v);
+                  setAuditPage(1);
+                }}
+              >
+                <SelectTrigger className="w-32 text-xs">
+                  <SelectValue placeholder="All Status" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All Status</SelectItem>
+                  <SelectItem value="success">Success</SelectItem>
+                  <SelectItem value="warning">Warning</SelectItem>
+                  <SelectItem value="error">Error</SelectItem>
+                  <SelectItem value="info">Info</SelectItem>
+                </SelectContent>
+              </Select>
+
+              {/* Time Window Filter */}
+              <Select
+                value={auditHoursFilter}
+                onValueChange={(v) => {
+                  setAuditHoursFilter(v);
+                  setAuditPage(1);
+                }}
+              >
+                <SelectTrigger className="w-32 text-xs">
+                  <SelectValue placeholder="All Time" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All Time</SelectItem>
+                  <SelectItem value="1">Last 1 Hour</SelectItem>
+                  <SelectItem value="24">Last 24 Hours</SelectItem>
+                  <SelectItem value="168">Last 7 Days</SelectItem>
+                </SelectContent>
+              </Select>
+
+              {/* Export CSV Button */}
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleExportCSV}
+                className="border-card-border text-xs h-9"
+                title="Export filtered events to CSV spreadsheet"
+              >
+                <Download className="w-3.5 h-3.5 mr-1.5" />
+                Export CSV
+              </Button>
+            </div>
+          </div>
+        </CardHeader>
+
+        {/* Audit Log Table */}
+        <CardContent className="p-0">
+          {isAuditLoading ? (
+            <div className="text-center py-16 text-muted-foreground">
+              <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2 opacity-50" />
+              Loading audit log stream...
+            </div>
+          ) : !auditEventsData?.data || auditEventsData.data.length === 0 ? (
+            <div className="text-center py-16 px-4">
+              <History className="w-12 h-12 text-muted-foreground/40 mx-auto mb-3" />
+              <h3 className="text-base font-semibold text-foreground">No events found</h3>
+              <p className="text-sm text-muted-foreground mt-1 max-w-sm mx-auto">
+                No hardware activity matched your filter criteria. Try expanding your search or selecting 'All Time'.
+              </p>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setAuditSearch('');
+                  setAuditDeviceFilter('all');
+                  setAuditStatusFilter('all');
+                  setAuditHoursFilter('all');
+                }}
+                className="mt-4"
+              >
+                Reset All Filters
+              </Button>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="border-b border-border text-left bg-muted/20">
+                    <th className="py-3 px-4 font-semibold text-muted-foreground">Timestamp</th>
+                    <th className="py-3 px-4 font-semibold text-muted-foreground">Device</th>
+                    <th className="py-3 px-4 font-semibold text-muted-foreground">Event Type</th>
+                    <th className="py-3 px-4 font-semibold text-muted-foreground">Status</th>
+                    <th className="py-3 px-4 font-semibold text-muted-foreground">Sanitized Event Details</th>
+                    <th className="py-3 px-4 font-semibold text-muted-foreground">Forensic Metadata</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {auditEventsData.data.map((evt) => {
+                    const isSuccess = evt.status === 'success';
+                    const isWarning = evt.status === 'warning';
+                    const isError = evt.status === 'error';
+
+                    return (
+                      <tr
+                        key={evt.id}
+                        className="border-b border-border/50 hover:bg-muted/30 transition-colors"
+                      >
+                        <td className="py-3 px-4 font-mono text-[11px] text-muted-foreground whitespace-nowrap">
+                          {safeFormatDate(evt.timestamp, 'h:mm:ss a · dd MMM yyyy')}
+                        </td>
+                        <td className="py-3 px-4 font-medium">
+                          <div className="flex items-center gap-2">
+                            {evt.deviceType === 'fingerprint_scanner' ? (
+                              <Fingerprint className="w-3.5 h-3.5 text-primary shrink-0" />
+                            ) : evt.deviceType === 'rfid_reader' ? (
+                              <Radio className="w-3.5 h-3.5 text-primary shrink-0" />
+                            ) : (
+                              <Cpu className="w-3.5 h-3.5 text-primary shrink-0" />
+                            )}
+                            <div>
+                              <div className="font-semibold text-foreground">{evt.deviceName || `Device #${evt.deviceId}`}</div>
+                              <div className="text-[10px] font-mono text-muted-foreground">{evt.deviceIdentifier || `ID: ${evt.deviceId}`}</div>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="py-3 px-4">
+                          <Badge variant="outline" className="text-[10px] capitalize font-normal border-card-border">
+                            {(evt.eventType || 'event').replace(/_/g, ' ')}
+                          </Badge>
+                        </td>
+                        <td className="py-3 px-4">
+                          <span
+                            className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-medium ${isSuccess
+                                ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
+                                : isWarning
+                                  ? 'bg-amber-500/15 text-amber-400 border border-amber-500/30'
+                                  : isError
+                                    ? 'bg-red-500/15 text-red-400 border border-red-500/30'
+                                    : 'bg-muted text-muted-foreground border border-border'
+                              }`}
+                          >
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full ${isSuccess
+                                  ? 'bg-emerald-400'
+                                  : isWarning
+                                    ? 'bg-amber-400'
+                                    : isError
+                                      ? 'bg-red-400'
+                                      : 'bg-zinc-400'
+                                }`}
+                            />
+                            {(evt.status || 'info').toUpperCase()}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-foreground/90 max-w-md">
+                          <p className="line-clamp-2 leading-relaxed">{evt.sanitizedMessage || '—'}</p>
+                        </td>
+                        <td className="py-3 px-4">
+                          {evt.metadata && typeof evt.metadata === 'object' && !Array.isArray(evt.metadata) && Object.keys(evt.metadata).length > 0 ? (
+                            <div className="flex flex-wrap gap-1 font-mono text-[9px]">
+                              {Object.entries(evt.metadata).slice(0, 4).map(([k, v]) => (
+                                <span
+                                  key={k}
+                                  className="px-1.5 py-0.5 rounded bg-muted/60 border border-card-border/80 text-primary/90"
+                                  title={`${k}: ${String(v)}`}
+                                >
+                                  {k}: {String(v).length > 20 ? `${String(v).slice(0, 20)}...` : String(v)}
+                                </span>
+                              ))}
+                              {Object.keys(evt.metadata).length > 4 && (
+                                <span className="text-[9px] text-muted-foreground self-center">
+                                  +{Object.keys(evt.metadata).length - 4} more
+                                </span>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="text-muted-foreground/60">—</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {/* Audit Log Pagination Footer */}
+          {auditEventsData && auditEventsData.total > 0 && (
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-3 p-4 border-t border-border bg-card">
+              <div className="text-xs text-muted-foreground">
+                Showing{' '}
+                <span className="font-semibold text-foreground">
+                  {(auditPage - 1) * auditLimit + 1}
+                </span>{' '}
+                to{' '}
+                <span className="font-semibold text-foreground">
+                  {Math.min(auditPage * auditLimit, auditEventsData.total)}
+                </span>{' '}
+                of <span className="font-semibold text-foreground">{auditEventsData.total}</span> events
+              </div>
+
+              <div className="flex items-center gap-2">
+                <Select
+                  value={String(auditLimit)}
+                  onValueChange={(v) => {
+                    setAuditLimit(Number(v));
+                    setAuditPage(1);
+                  }}
+                >
+                  <SelectTrigger className="w-24 h-8 text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="10">10 / page</SelectItem>
+                    <SelectItem value="25">25 / page</SelectItem>
+                    <SelectItem value="50">50 / page</SelectItem>
+                    <SelectItem value="100">100 / page</SelectItem>
+                  </SelectContent>
+                </Select>
+
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setAuditPage((p) => Math.max(1, p - 1))}
+                  disabled={auditPage <= 1}
+                  className="h-8 px-2 text-xs"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5 mr-1" />
+                  Previous
+                </Button>
+
+                <span className="text-xs font-mono px-2 text-muted-foreground">
+                  Page {auditPage} of {auditEventsData?.totalPages || 1}
+                </span>
+
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setAuditPage((p) => Math.min(auditEventsData?.totalPages || 1, p + 1))}
+                  disabled={auditPage >= (auditEventsData?.totalPages || 1)}
+                  className="h-8 px-2 text-xs"
+                >
+                  Next
+                  <ChevronRight className="w-3.5 h-3.5 ml-1" />
+                </Button>
+              </div>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    </TabsContent>
+  </Tabs>
+
+  {/* Selected Device Details Drawer */}
       <Sheet open={selectedDeviceId !== null} onOpenChange={(open) => !open && setSelectedDeviceId(null)}>
         <SheetContent className="w-full sm:max-w-xl overflow-y-auto bg-card border-card-border p-6">
           {selectedDevice && (
@@ -741,7 +1332,7 @@ export default function IotDevicesPage() {
                   <div>
                     <span className="text-xs text-muted-foreground block">Last Communication</span>
                     <span className="text-xs">
-                      {selectedDevice.lastSeen ? format(new Date(selectedDevice.lastSeen), 'PPpp') : 'Never'}
+                      {selectedDevice.lastSeen ? safeFormatDate(selectedDevice.lastSeen, 'PPpp', 'Never') : 'Never'}
                     </span>
                   </div>
                   {selectedDevice.capabilities && selectedDevice.capabilities.length > 0 && (
@@ -759,27 +1350,97 @@ export default function IotDevicesPage() {
                 </CardContent>
               </Card>
 
-              {/* Action / Diagnostics Section (Mantra Scanner) */}
+              {/* Authorized Personnel Biometric Registry (Multi-Fingerprint) */}
               {selectedDevice.deviceType === 'fingerprint_scanner' && (
                 <Card className="border-card-border bg-card">
-                  <CardHeader className="p-4 pb-2">
-                    <CardTitle className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
-                      <span>Device Operations & Testing</span>
-                      <ShieldCheck className="w-4 h-4 text-primary" />
-                    </CardTitle>
+                  <CardHeader className="p-4 pb-3">
+                    <div className="flex items-center justify-between">
+                      <CardTitle className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                        <Fingerprint className="w-3.5 h-3.5 text-primary" />
+                        Authorized Personnel Biometric Registry
+                      </CardTitle>
+                      <Badge variant="outline" className="text-[10px] font-mono">
+                        {enrolledFingerprints.length} Registered
+                      </Badge>
+                    </div>
                     <CardDescription className="text-xs">
-                      Strict biometric privacy enabled: raw scans are never transmitted or stored.
+                      Enrolled credentials permitted to unlock the Server Room Turnstile. Raw biometric vectors stay hardware-isolated.
                     </CardDescription>
                   </CardHeader>
-                  <CardContent className="p-4 pt-2">
-                    <div className="flex flex-col sm:flex-row items-center gap-3">
+                  <CardContent className="p-4 pt-0 space-y-3">
+                    {/* Enrolled Fingerprints List */}
+                    {enrolledFingerprints.length > 0 ? (
+                      <div className="space-y-2">
+                        {enrolledFingerprints.map((fp) => (
+                          <div
+                            key={fp.id}
+                            className="flex items-center justify-between p-2.5 rounded-lg border border-card-border bg-muted/20 hover:bg-muted/30 transition-colors"
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <div className="w-8 h-8 rounded-full bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center shrink-0">
+                                <Fingerprint className="w-4 h-4 text-emerald-400" />
+                              </div>
+                              <div className="min-w-0">
+                                <div className="text-xs font-semibold text-foreground truncate flex items-center gap-2">
+                                  <span>{fp.label}</span>
+                                  <Badge variant="outline" className="text-[9px] px-1.5 py-0 bg-emerald-500/10 text-emerald-400 border-emerald-500/20">
+                                    Authorized
+                                  </Badge>
+                                </div>
+                                <div className="flex items-center gap-2 text-[10px] text-muted-foreground mt-0.5">
+                                  <span>Q: {fp.quality}%</span>
+                                  <span>•</span>
+                                  <span>NFIQ: Grade {fp.nfiq}</span>
+                                  <span>•</span>
+                                  <span>{safeFormatDate(fp.enrolledAt, 'dd MMM, h:mm a')}</span>
+                                </div>
+                              </div>
+                            </div>
+
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              disabled={deletingCredentialId === fp.id}
+                              onClick={() => handleDeleteFingerprint(fp.id, fp.label)}
+                              className="h-7 w-7 p-0 text-red-400 hover:text-red-300 hover:bg-red-500/10 shrink-0"
+                              title="Revoke and delete this biometric credential"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </Button>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="p-4 text-center text-xs text-muted-foreground border border-dashed border-card-border rounded-lg bg-muted/10">
+                        <Fingerprint className="w-6 h-6 mx-auto mb-1.5 opacity-40 text-muted-foreground" />
+                        <p className="font-medium text-foreground">No Authorized Fingerprints Enrolled</p>
+                        <p className="text-[11px] mt-0.5">Enroll at least one master fingerprint to enable turnstile access verification.</p>
+                      </div>
+                    )}
+
+                    {/* Registry Actions */}
+                    <div className="flex flex-col sm:flex-row items-center gap-2 pt-1">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          setEnrollLabel('');
+                          setIsEnrollDialogOpen(true);
+                        }}
+                        disabled={isCapturing || isEnrolling}
+                        className="w-full sm:w-1/2 text-xs border-primary/30 text-primary hover:bg-primary/10"
+                      >
+                        <Plus className="w-3.5 h-3.5 mr-1.5" />
+                        + Enroll Fingerprint
+                      </Button>
+
                       <Button
                         onClick={() => handleTriggerCapture(selectedDevice)}
-                        disabled={isCapturing}
-                        className="w-full bg-primary text-primary-foreground hover:bg-primary/90"
+                        disabled={isCapturing || isEnrolling}
+                        className="w-full sm:w-1/2 text-xs bg-primary text-primary-foreground hover:bg-primary/90"
                       >
-                        <Fingerprint className={`w-4 h-4 mr-2 ${isCapturing ? 'animate-pulse' : ''}`} />
-                        {isCapturing ? 'Scanning... Place Finger' : 'Trigger Fingerprint Capture'}
+                        <Fingerprint className={`w-3.5 h-3.5 mr-1.5 ${isCapturing ? 'animate-pulse' : ''}`} />
+                        {isCapturing ? 'Scanning... Place Finger' : 'Verify Access / Scan'}
                       </Button>
                     </div>
                   </CardContent>
@@ -1020,9 +1681,31 @@ export default function IotDevicesPage() {
 
               {/* Recent Activity Events */}
               <div>
-                <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-3">
-                  Recent Device Activity
-                </h4>
+                <div className="flex items-center justify-between mb-3">
+                  <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                    Device Activity Stream
+                  </h4>
+                  <Badge variant="outline" className="text-[10px] font-mono">
+                    {selectedDeviceData?.totalEvents || selectedDeviceData?.recentEvents?.length || 0} Total Recorded Events
+                  </Badge>
+                </div>
+
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    const devId = selectedDevice.id;
+                    setSelectedDeviceId(null);
+                    setAuditDeviceFilter(String(devId));
+                    setActiveTab('audit-log');
+                    setAuditPage(1);
+                  }}
+                  className="w-full mb-3 text-xs border-primary/30 text-primary hover:bg-primary/10"
+                >
+                  <History className="w-3.5 h-3.5 mr-2" />
+                  View All {selectedDeviceData?.totalEvents || selectedDeviceData?.recentEvents?.length || 0} Events in Enterprise Audit Tab
+                </Button>
+
                 {selectedDeviceData?.recentEvents && selectedDeviceData.recentEvents.length > 0 ? (
                   <div className="space-y-2">
                     {selectedDeviceData.recentEvents.map((evt) => (
@@ -1040,14 +1723,14 @@ export default function IotDevicesPage() {
                                     : 'bg-primary'
                                 }`}
                             />
-                            {evt.eventType.replace(/_/g, ' ')}
+                            {(evt.eventType || 'event').replace(/_/g, ' ')}
                           </span>
                           <span className="text-muted-foreground text-[10px]">
-                            {format(new Date(evt.timestamp), 'HH:mm:ss · dd MMM')}
+                            {safeFormatDate(evt.timestamp, 'h:mm:ss a · dd MMM')}
                           </span>
                         </div>
                         <p className="text-muted-foreground">{evt.sanitizedMessage}</p>
-                        {evt.metadata && Object.keys(evt.metadata).length > 0 && (
+                        {evt.metadata && typeof evt.metadata === 'object' && !Array.isArray(evt.metadata) && Object.keys(evt.metadata).length > 0 && (
                           <div className="flex flex-wrap gap-2 pt-1 font-mono text-[10px] text-primary/80">
                             {Object.entries(evt.metadata).map(([k, v]) => (
                               <span key={k}>
@@ -1278,6 +1961,74 @@ export default function IotDevicesPage() {
               onClick={() => editMutation.mutate()}
             >
               {editMutation.isPending ? 'Saving...' : 'Save Changes'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Enroll Fingerprint Dialog */}
+      <Dialog open={isEnrollDialogOpen} onOpenChange={setIsEnrollDialogOpen}>
+        <DialogContent className="sm:max-w-md bg-card border-card-border">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Fingerprint className="w-5 h-5 text-primary" />
+              Enroll Authorized Fingerprint
+            </DialogTitle>
+            <DialogDescription>
+              Register a new authorized operator or employee fingerprint on the Mantra MFS100 optical scanner.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 py-2">
+            <div className="space-y-2">
+              <Label htmlFor="enrollLabel" className="text-xs">
+                Personnel Name / Fingerprint Label
+              </Label>
+              <Input
+                id="enrollLabel"
+                value={enrollLabel}
+                onChange={(e) => setEnrollLabel(e.target.value)}
+                placeholder="e.g. Umair - Right Thumb, Security Admin, Operator #2"
+                className="bg-background text-sm"
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && enrollLabel.trim() && !isEnrolling) {
+                    handleEnrollFingerprint();
+                  }
+                }}
+              />
+              <p className="text-[11px] text-muted-foreground">
+                Give this credential a recognizable name so you can see who opened the turnstile in the audit log.
+              </p>
+            </div>
+
+            <div className="p-3 rounded-lg bg-muted/30 border border-card-border text-xs space-y-1">
+              <div className="font-semibold text-foreground flex items-center gap-1.5">
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+                Physical Sensor Ready
+              </div>
+              <p className="text-muted-foreground text-[11px]">
+                When you click "Start Scanner & Enroll", the Mantra red LED will illuminate. Place your finger firmly on the optical glass until capture completes.
+              </p>
+            </div>
+          </div>
+
+          <DialogFooter>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setIsEnrollDialogOpen(false)}
+              disabled={isEnrolling}
+            >
+              Cancel
+            </Button>
+            <Button
+              size="sm"
+              onClick={handleEnrollFingerprint}
+              disabled={isEnrolling || !enrollLabel.trim()}
+              className="bg-primary text-primary-foreground hover:bg-primary/90"
+            >
+              <Fingerprint className={`w-3.5 h-3.5 mr-1.5 ${isEnrolling ? 'animate-pulse' : ''}`} />
+              {isEnrolling ? 'Waiting for Finger...' : 'Start Scanner & Enroll'}
             </Button>
           </DialogFooter>
         </DialogContent>

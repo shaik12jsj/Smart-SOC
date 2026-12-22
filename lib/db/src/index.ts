@@ -5,6 +5,13 @@ import * as schema from "./schema";
 
 const { Pool } = pg;
 
+// Neon PostgreSQL stores `timestamp without time zone` (OID 1114) in UTC (GMT).
+// Parse OID 1114 explicitly as UTC so host OS local timezones (e.g. IST +05:30)
+// do not shift stored timestamps backward by 5h 30m when reading.
+pg.types.setTypeParser(1114, (str: string) =>
+  new Date(str.endsWith("Z") || /[+-]\d{2}(:?\d{2})?$/.test(str) ? str : `${str.replace(" ", "T")}Z`),
+);
+
 const connectionString = process.env.DATABASE_URL;
 if (!connectionString) {
   throw new Error(

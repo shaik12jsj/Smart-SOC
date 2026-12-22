@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { useParams, Link } from 'wouter';
 import { ArrowLeft, Plus, FileDown, Sparkles } from 'lucide-react';
+import { MarkdownMessage } from '@/components/markdown-message';
 
 import {
   Card,
@@ -179,6 +180,179 @@ export default function IncidentDetailPage() {
     );
   };
 
+  const handleExport = async () => {
+    if (!incident) return;
+
+    let logoDataUrl = '';
+    try {
+      const logoRes = await fetch('/logo.png');
+      if (logoRes.ok) {
+        const logoBlob = await logoRes.blob();
+        logoDataUrl = await new Promise<string>((resolve) => {
+          const reader = new FileReader();
+          reader.onloadend = () =>
+            resolve(typeof reader.result === 'string' ? reader.result : '');
+          reader.onerror = () => resolve('');
+          reader.readAsDataURL(logoBlob);
+        });
+      }
+    } catch {
+      logoDataUrl = '';
+    }
+
+    const escapeHtml = (str: string) =>
+      str
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+
+    const formatPlaybookHtml = (md: string) => {
+      const escaped = escapeHtml(md);
+      return escaped
+        .replace(/```[a-zA-Z]*\n([\s\S]*?)```/g, '<pre class="code">$1</pre>')
+        .replace(/^### (.*)$/gm, '<h3>$1</h3>')
+        .replace(/^## (.*)$/gm, '<h4>$1</h4>')
+        .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+        .replace(/`([^`]+)`/g, '<code>$1</code>')
+        .replace(/\n/g, '<br/>');
+    };
+
+    const priority = (incident.priority || 'unknown').toUpperCase();
+    const status = (incident.status || 'unknown').toUpperCase();
+    const priorityColor =
+      priority === 'CRITICAL'
+        ? '#ef4444'
+        : priority === 'HIGH'
+        ? '#f97316'
+        : priority === 'MEDIUM'
+        ? '#eab308'
+        : '#3b82f6';
+
+    const notesHtml =
+      incident.notes && incident.notes.length > 0
+        ? `<div class="section"><h2>Investigation Notes</h2>${incident.notes
+            .map((note) => {
+              const ts = note.createdAt ? format(new Date(note.createdAt), 'PPpp') : '';
+              return `<div class="item"><div class="item-head"><strong>${escapeHtml(
+                note.authorName || 'SOC Analyst',
+              )}</strong><span>${escapeHtml(ts)}</span></div><p>${escapeHtml(
+                note.content || '',
+              ).replace(/\n/g, '<br/>')}</p></div>`;
+            })
+            .join('')}</div>`
+        : '';
+
+    const timelineHtml =
+      incident.timeline && incident.timeline.length > 0
+        ? `<div class="section"><h2>Audit Timeline</h2>${incident.timeline
+            .map((ev) => {
+              const ts = ev.timestamp ? format(new Date(ev.timestamp), 'PPpp') : '';
+              return `<div class="item"><div class="item-head"><strong>${escapeHtml(
+                ev.action,
+              )}${ev.userName ? ` by ${escapeHtml(ev.userName)}` : ''}</strong><span>${escapeHtml(
+                ts,
+              )}</span></div>${
+                ev.description
+                  ? `<p>${escapeHtml(ev.description).replace(/\n/g, '<br/>')}</p>`
+                  : ''
+              }</div>`;
+            })
+            .join('')}</div>`
+        : '';
+
+    const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>SmartSOC Report - ${escapeHtml(incident.incidentNumber)}</title>
+<style>
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #0b1120; color: #e2e8f0; margin: 0; padding: 32px; line-height: 1.6; }
+  .container { max-width: 900px; margin: 0 auto; background: #111827; border: 1px solid #1f2937; border-radius: 14px; overflow: hidden; box-shadow: 0 10px 30px rgba(0,0,0,0.4); }
+  .header { padding: 24px 28px; background: linear-gradient(135deg, #0f172a, #1e293b); border-bottom: 1px solid #334155; display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+  .header-left { display: flex; align-items: center; gap: 16px; }
+  .logo { width: 58px; height: 58px; border-radius: 14px; object-fit: cover; border: 1px solid rgba(56,189,248,0.35); flex-shrink: 0; }
+  .footer { padding: 14px 28px; background: #0f172a; border-top: 1px solid #1f2937; font-size: 11px; color: #64748b; display: flex; justify-content: space-between; }
+  .brand { font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase; color: #38bdf8; font-weight: 700; margin-bottom: 6px; }
+  h1 { margin: 0; font-size: 24px; color: #f8fafc; }
+  .subtitle { margin-top: 6px; color: #94a3b8; font-size: 14px; }
+  .badges { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .badge { padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; letter-spacing: 0.04em; border: 1px solid; }
+  .print-btn { background: #2563eb; color: #fff; border: none; padding: 8px 14px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer; }
+  .print-btn:hover { background: #1d4ed8; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; padding: 20px 28px; border-bottom: 1px solid #1f2937; background: #0f172a; }
+  .meta-label { font-size: 11px; text-transform: uppercase; color: #64748b; font-weight: 600; }
+  .meta-val { font-size: 13px; color: #f1f5f9; margin-top: 2px; font-family: ui-monospace, monospace; }
+  .section { padding: 22px 28px; border-bottom: 1px solid #1f2937; }
+  .section:last-child { border-bottom: none; }
+  h2 { margin: 0 0 12px 0; font-size: 15px; text-transform: uppercase; letter-spacing: 0.05em; color: #38bdf8; }
+  h3 { margin: 14px 0 8px 0; font-size: 16px; color: #f8fafc; }
+  h4 { margin: 12px 0 6px 0; font-size: 13px; text-transform: uppercase; color: #94a3b8; }
+  p { margin: 0; font-size: 14px; color: #cbd5e1; }
+  .item { background: #0f172a; border: 1px solid #1e293b; border-radius: 8px; padding: 12px 14px; margin-bottom: 10px; }
+  .item-head { display: flex; justify-content: space-between; font-size: 12px; color: #94a3b8; margin-bottom: 6px; }
+  .item-head strong { color: #f8fafc; }
+  code { background: #1e293b; color: #38bdf8; padding: 2px 6px; border-radius: 4px; font-family: ui-monospace, monospace; font-size: 12px; }
+  pre.code { background: #020617; color: #34d399; border: 1px solid #1e293b; padding: 12px 14px; border-radius: 8px; overflow-x: auto; font-family: ui-monospace, monospace; font-size: 12px; margin: 10px 0; }
+  @media print { body { background: #fff; color: #111827; padding: 0; } .container { box-shadow: none; border-color: #cbd5e1; background: #fff; } .header, .grid, .item { background: #f8fafc; color: #111827; border-color: #e2e8f0; } h1, h3, .meta-val, .item-head strong { color: #0f172a; } p, .subtitle { color: #334155; } .print-btn { display: none; } }
+</style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <div class="header-left">
+        ${
+          logoDataUrl
+            ? `<img class="logo" src="${logoDataUrl}" alt="SmartSOC Logo" />`
+            : `<svg class="logo" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg"><rect width="64" height="64" rx="14" fill="#091536"/><path d="M32 10L50 18V31C50 42.5 42.2 52.1 32 55C21.8 52.1 14 42.5 14 31V18L32 10Z" stroke="#38bdf8" stroke-width="3.5"/><path d="M20 33H26L30 24L35 41L39 33H44" stroke="#4ade80" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+        }
+        <div>
+          <div class="brand">SmartSOC • Incident Forensic Report</div>
+          <h1>${escapeHtml(incident.incidentNumber)}</h1>
+          <div class="subtitle">${escapeHtml(incident.title)}</div>
+        </div>
+      </div>
+      <div class="badges">
+        <span class="badge" style="color:${priorityColor};border-color:${priorityColor};background:${priorityColor}1a">${escapeHtml(priority)}</span>
+        <span class="badge" style="color:#38bdf8;border-color:#38bdf8;background:#38bdf81a">${escapeHtml(status)}</span>
+        <button class="print-btn" onclick="window.print()">Print / Save PDF</button>
+      </div>
+    </div>
+    <div class="grid">
+      <div><div class="meta-label">Linked Alert</div><div class="meta-val">${incident.alertId ? `#${incident.alertId}` : 'N/A'}</div></div>
+      <div><div class="meta-label">Assigned To</div><div class="meta-val">${escapeHtml(String(incident.assigneeName || incident.assignedTo || 'Unassigned'))}</div></div>
+      <div><div class="meta-label">Created</div><div class="meta-val">${incident.createdAt ? escapeHtml(format(new Date(incident.createdAt), 'PPpp')) : 'N/A'}</div></div>
+      <div><div class="meta-label">Resolved</div><div class="meta-val">${incident.resolvedAt ? escapeHtml(format(new Date(incident.resolvedAt), 'PPpp')) : 'Pending'}</div></div>
+    </div>
+    <div class="section">
+      <h2>Description & Risk Context</h2>
+      <p>${escapeHtml(incident.description || 'No description provided.').replace(/\n/g, '<br/>')}</p>
+    </div>
+    ${incident.resolution ? `<div class="section"><h2>Resolution</h2><p>${escapeHtml(incident.resolution).replace(/\n/g, '<br/>')}</p></div>` : ''}
+    ${aiResponse ? `<div class="section"><h2>AI Incident Response Playbook</h2><div>${formatPlaybookHtml(aiResponse)}</div></div>` : ''}
+    ${notesHtml}
+    ${timelineHtml}
+    <div class="footer">
+      <span>Generated by SmartSOC — AI-Powered Security Operations Center</span>
+      <span>${escapeHtml(format(new Date(), 'PPpp'))}</span>
+    </div>
+  </div>
+</body>
+</html>`;
+
+    const blob = new Blob([html], { type: 'text/html;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.setAttribute('download', `${incident.incidentNumber}-report.html`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    toast.success(`Exported ${incident.incidentNumber} HTML report`);
+  };
+
   if (isLoading) {
     return (
       <div className="flex min-h-[400px] items-center justify-center">
@@ -251,6 +425,7 @@ export default function IncidentDetailPage() {
 
           <Button
             variant="outline"
+            onClick={handleExport}
             data-testid="button-export"
           >
             <FileDown className="mr-2 h-4 w-4" />
@@ -299,7 +474,7 @@ export default function IncidentDetailPage() {
                       Description
                     </h3>
 
-                    <p className="text-sm text-muted-foreground">
+                    <p className="whitespace-pre-wrap text-sm text-muted-foreground leading-relaxed">
                       {incident.description}
                     </p>
                   </div>
@@ -392,18 +567,16 @@ export default function IncidentDetailPage() {
 
             {/* AI RESPONSE */}
             {aiResponse && (
-              <Card className="border-primary/30 border-card-border bg-card">
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2 text-base font-semibold">
-                    <Sparkles className="h-4 w-4 text-primary" />
-                    AI Incident Response Recommendations
+              <Card className="border-primary/40 border-card-border bg-card shadow-lg">
+                <CardHeader className="pb-3 border-b border-border/50 bg-primary/5">
+                  <CardTitle className="flex items-center gap-2 text-base font-semibold text-primary">
+                    <Sparkles className="h-4 w-4" />
+                    AI Incident Response Playbook
                   </CardTitle>
                 </CardHeader>
 
-                <CardContent>
-                  <div className="whitespace-pre-wrap text-sm leading-6">
-                    {aiResponse}
-                  </div>
+                <CardContent className="pt-4">
+                  <MarkdownMessage content={aiResponse} />
                 </CardContent>
               </Card>
             )}
@@ -468,7 +641,7 @@ export default function IncidentDetailPage() {
                           <div className="whitespace-nowrap font-mono text-xs text-muted-foreground">
                             {format(
                               new Date(event.timestamp),
-                              'HH:mm:ss',
+                              'h:mm:ss a',
                             )}
                           </div>
 

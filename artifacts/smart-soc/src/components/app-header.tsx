@@ -24,15 +24,18 @@ import {
 import { useAuth } from '@/contexts/auth-context';
 import { useLocation } from 'wouter';
 import { useLogout, useGetAlerts } from '@workspace/api-client-react';
+import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { formatDistanceToNow } from 'date-fns';
+import { cn } from '@/lib/utils';
 
 const STORAGE_KEY = 'smartsoc_read_alert_ids';
 
 export function AppHeader() {
-  const { user, logout: logoutContext } = useAuth();
+  const { user, token, logout: logoutContext } = useAuth();
   const [, setLocation] = useLocation();
   const logoutMutation = useLogout();
+  const queryClient = useQueryClient();
   const [searchQuery, setSearchQuery] = useState('');
 
   // Read alert tracking

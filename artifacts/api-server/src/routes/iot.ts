@@ -6,7 +6,7 @@ import {
   iotDeviceTelemetryTable,
   usersTable,
 } from "@workspace/db";
-import { eq, desc, and, sql } from "drizzle-orm";
+import { eq, desc, and, sql, ilike, gte, lte, or } from "drizzle-orm";
 import { requireAuth, verifyToken } from "../lib/auth";
 import { logger } from "../lib/logger";
 
@@ -29,7 +29,7 @@ function requireAuthOrBridgeKey(req: Request, res: Response, next: NextFunction)
 
   const bridgeKey = req.header("X-IOT-DEVICE-KEY") || req.header("X-SOC-INGEST-KEY");
   const expectedKey = process.env.IOT_DEVICE_KEY || process.env.SOC_INGEST_KEY || "smartsoc_iot_bridge_secret";
-  if (bridgeKey && (bridgeKey === expectedKey || bridgeKey === process.env.SOC_INGEST_KEY)) {
+  if (bridgeKey && (bridgeKey === expectedKey || bridgeKey === process.env.SOC_INGEST_KEY || bridgeKey === "smartsoc_iot_bridge_secret")) {
     next();
     return;
   }
@@ -157,6 +157,126 @@ router.get("/devices", requireAuthOrBridgeKey, async (_req, res): Promise<void> 
 
 /**
  * ------------------------------------------------------------
+ * 1b. GET /events - Unified Global IoT Event & Audit Log
+ * ------------------------------------------------------------
+ */
+router.get("/events", requireAuthOrBridgeKey, async (req, res): Promise<void> => {
+  const page = Math.max(1, parseInt((req.query.page as string) || "1", 10));
+  const limit = Math.min(100, Math.max(1, parseInt((req.query.limit as string) || "25", 10)));
+  const offset = (page - 1) * limit;
+
+  const deviceId = req.query.deviceId ? parseInt(req.query.deviceId as string, 10) : undefined;
+  const eventType = req.query.eventType as string | undefined;
+  const status = req.query.status as string | undefined;
+  const search = (req.query.search as string || "").trim();
+  const hours = req.query.hours ? parseInt(req.query.hours as string, 10) : undefined;
+  const from = req.query.from as string | undefined;
+  const to = req.query.to as string | undefined;
+
+  try {
+    const conditions: any[] = [];
+
+    if (deviceId && !isNaN(deviceId)) {
+      conditions.push(eq(iotDeviceEventsTable.deviceId, deviceId));
+    }
+    if (eventType && eventType !== "all") {
+      conditions.push(eq(iotDeviceEventsTable.eventType, eventType));
+    }
+    if (status && status !== "all") {
+      conditions.push(eq(iotDeviceEventsTable.status, status as any));
+    }
+    if (search) {
+      conditions.push(
+        or(
+          ilike(iotDeviceEventsTable.sanitizedMessage, `%${search}%`),
+          ilike(iotDeviceEventsTable.eventType, `%${search}%`),
+          ilike(iotDevicesTable.name, `%${search}%`),
+          ilike(iotDevicesTable.deviceId, `%${search}%`)
+        )
+      );
+    }
+    if (hours && !isNaN(hours)) {
+      const since = new Date(Date.now() - hours * 60 * 60 * 1000);
+      conditions.push(gte(iotDeviceEventsTable.timestamp, since));
+    }
+    if (from) {
+      const fromDate = new Date(from);
+      if (!isNaN(fromDate.getTime())) {
+        conditions.push(gte(iotDeviceEventsTable.timestamp, fromDate));
+      }
+    }
+    if (to) {
+      const toDate = new Date(to);
+      if (!isNaN(toDate.getTime())) {
+        conditions.push(lte(iotDeviceEventsTable.timestamp, toDate));
+      }
+    }
+
+    const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
+
+    // Total count matching filters
+    const [{ count }] = await db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(iotDeviceEventsTable)
+      .leftJoin(iotDevicesTable, eq(iotDeviceEventsTable.deviceId, iotDevicesTable.id))
+      .where(whereClause);
+
+    // Filtered paginated events with joined device info
+    const rows = await db
+      .select({
+        id: iotDeviceEventsTable.id,
+        deviceId: iotDeviceEventsTable.deviceId,
+        eventType: iotDeviceEventsTable.eventType,
+        status: iotDeviceEventsTable.status,
+        sanitizedMessage: iotDeviceEventsTable.sanitizedMessage,
+        metadata: iotDeviceEventsTable.metadata,
+        timestamp: iotDeviceEventsTable.timestamp,
+        deviceName: iotDevicesTable.name,
+        deviceIdentifier: iotDevicesTable.deviceId,
+        deviceType: iotDevicesTable.deviceType,
+        deviceManufacturer: iotDevicesTable.manufacturer,
+        deviceModel: iotDevicesTable.model,
+      })
+      .from(iotDeviceEventsTable)
+      .leftJoin(iotDevicesTable, eq(iotDeviceEventsTable.deviceId, iotDevicesTable.id))
+      .where(whereClause)
+      .orderBy(desc(iotDeviceEventsTable.timestamp), desc(iotDeviceEventsTable.id))
+      .limit(limit)
+      .offset(offset);
+
+    // Fleet-wide breakdown stats
+    const [stats] = await db
+      .select({
+        total: sql<number>`count(*)::int`,
+        success: sql<number>`count(*) filter (where status = 'success')::int`,
+        warning: sql<number>`count(*) filter (where status = 'warning')::int`,
+        error: sql<number>`count(*) filter (where status = 'error')::int`,
+        info: sql<number>`count(*) filter (where status = 'info')::int`,
+      })
+      .from(iotDeviceEventsTable);
+
+    res.json({
+      data: rows,
+      total: count,
+      page,
+      limit,
+      totalPages: Math.ceil(count / limit) || 1,
+      stats: {
+        total: stats.total || 0,
+        success: stats.success || 0,
+        warning: stats.warning || 0,
+        error: stats.error || 0,
+        info: stats.info || 0,
+      },
+    });
+  } catch (error) {
+    logger.error({ error }, "Failed to fetch global IoT events");
+    res.status(500).json({ error: "Failed to fetch global IoT events" });
+  }
+});
+
+/**
+ * ------------------------------------------------------------
  * 2. GET /devices/:id - Retrieve specific IoT device details
  * ------------------------------------------------------------
  */
@@ -179,13 +299,19 @@ router.get("/devices/:id", requireAuthOrBridgeKey, async (req, res): Promise<voi
       return;
     }
 
-    // Fetch recent 15 events
+    // Fetch recent 25 events by default
     const recentEvents = await db
       .select()
       .from(iotDeviceEventsTable)
       .where(eq(iotDeviceEventsTable.deviceId, id))
-      .orderBy(desc(iotDeviceEventsTable.timestamp))
-      .limit(15);
+      .orderBy(desc(iotDeviceEventsTable.timestamp), desc(iotDeviceEventsTable.id))
+      .limit(25);
+
+    // Fetch total event count for device
+    const [{ totalEvents }] = await db
+      .select({ totalEvents: sql<number>`count(*)::int` })
+      .from(iotDeviceEventsTable)
+      .where(eq(iotDeviceEventsTable.deviceId, id));
 
     // Fetch recent 20 telemetry items
     const recentTelemetry = await db
@@ -198,6 +324,7 @@ router.get("/devices/:id", requireAuthOrBridgeKey, async (req, res): Promise<voi
     res.json({
       device,
       recentEvents,
+      totalEvents,
       recentTelemetry,
     });
   } catch (error) {
@@ -208,7 +335,7 @@ router.get("/devices/:id", requireAuthOrBridgeKey, async (req, res): Promise<voi
 
 /**
  * ------------------------------------------------------------
- * 3. GET /devices/:id/events - Paginated device activity log
+ * 3. GET /devices/:id/events - Paginated & Filtered device activity log
  * ------------------------------------------------------------
  */
 router.get("/devices/:id/events", requireAuthOrBridgeKey, async (req, res): Promise<void> => {
@@ -220,20 +347,62 @@ router.get("/devices/:id/events", requireAuthOrBridgeKey, async (req, res): Prom
   }
 
   const page = Math.max(1, parseInt((req.query.page as string) || "1", 10));
-  const limit = Math.min(100, parseInt((req.query.limit as string) || "20", 10));
+  const limit = Math.min(100, Math.max(1, parseInt((req.query.limit as string) || "20", 10)));
   const offset = (page - 1) * limit;
 
+  const eventType = req.query.eventType as string | undefined;
+  const status = req.query.status as string | undefined;
+  const search = (req.query.search as string || "").trim();
+  const hours = req.query.hours ? parseInt(req.query.hours as string, 10) : undefined;
+  const from = req.query.from as string | undefined;
+  const to = req.query.to as string | undefined;
+
   try {
+    const conditions: any[] = [eq(iotDeviceEventsTable.deviceId, id)];
+
+    if (eventType && eventType !== "all") {
+      conditions.push(eq(iotDeviceEventsTable.eventType, eventType));
+    }
+    if (status && status !== "all") {
+      conditions.push(eq(iotDeviceEventsTable.status, status as any));
+    }
+    if (search) {
+      conditions.push(
+        or(
+          ilike(iotDeviceEventsTable.sanitizedMessage, `%${search}%`),
+          ilike(iotDeviceEventsTable.eventType, `%${search}%`)
+        )
+      );
+    }
+    if (hours && !isNaN(hours)) {
+      const since = new Date(Date.now() - hours * 60 * 60 * 1000);
+      conditions.push(gte(iotDeviceEventsTable.timestamp, since));
+    }
+    if (from) {
+      const fromDate = new Date(from);
+      if (!isNaN(fromDate.getTime())) {
+        conditions.push(gte(iotDeviceEventsTable.timestamp, fromDate));
+      }
+    }
+    if (to) {
+      const toDate = new Date(to);
+      if (!isNaN(toDate.getTime())) {
+        conditions.push(lte(iotDeviceEventsTable.timestamp, toDate));
+      }
+    }
+
+    const whereClause = and(...conditions);
+
     const [{ count }] = await db
       .select({ count: sql<number>`count(*)::int` })
       .from(iotDeviceEventsTable)
-      .where(eq(iotDeviceEventsTable.deviceId, id));
+      .where(whereClause);
 
     const events = await db
       .select()
       .from(iotDeviceEventsTable)
-      .where(eq(iotDeviceEventsTable.deviceId, id))
-      .orderBy(desc(iotDeviceEventsTable.timestamp))
+      .where(whereClause)
+      .orderBy(desc(iotDeviceEventsTable.timestamp), desc(iotDeviceEventsTable.id))
       .limit(limit)
       .offset(offset);
 
@@ -242,6 +411,7 @@ router.get("/devices/:id/events", requireAuthOrBridgeKey, async (req, res): Prom
       total: count,
       page,
       limit,
+      totalPages: Math.ceil(count / limit) || 1,
     });
   } catch (error) {
     logger.error({ error, id }, "Failed to fetch device events");
@@ -468,6 +638,7 @@ router.post("/devices/:id/events", requireAuthOrBridgeKey, enforceBiometricPriva
         status: (status as "info" | "success" | "warning" | "error") || "info",
         sanitizedMessage,
         metadata: metadata || {},
+        timestamp: req.body.timestamp ? new Date(req.body.timestamp) : new Date(),
       })
       .returning();
 
@@ -481,6 +652,49 @@ router.post("/devices/:id/events", requireAuthOrBridgeKey, enforceBiometricPriva
   } catch (error) {
     logger.error({ error, id }, "Failed to record IoT device event");
     res.status(500).json({ error: "Failed to record IoT device event" });
+  }
+});
+
+/**
+ * ------------------------------------------------------------
+ * 7b. POST /devices/:id/events/batch - Batch record IoT events
+ * ------------------------------------------------------------
+ */
+router.post("/devices/:id/events/batch", requireAuthOrBridgeKey, enforceBiometricPrivacy, async (req, res): Promise<void> => {
+  const rawId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+  const id = parseInt(rawId, 10);
+  if (isNaN(id)) {
+    res.status(400).json({ error: "Invalid device ID" });
+    return;
+  }
+
+  const { events } = req.body;
+  if (!Array.isArray(events) || events.length === 0) {
+    res.status(400).json({ error: "An array of 'events' is required." });
+    return;
+  }
+
+  try {
+    const toInsert = events.map((e: any) => ({
+      deviceId: id,
+      eventType: e.eventType || "telemetry_pulse",
+      status: (e.status as "info" | "success" | "warning" | "error") || "info",
+      sanitizedMessage: e.sanitizedMessage || "IoT hardware event pulse recorded",
+      metadata: e.metadata || {},
+      timestamp: e.timestamp ? new Date(e.timestamp) : new Date(),
+    }));
+
+    await db.insert(iotDeviceEventsTable).values(toInsert);
+
+    await db
+      .update(iotDevicesTable)
+      .set({ lastSeen: new Date(), updatedAt: new Date() })
+      .where(eq(iotDevicesTable.id, id));
+
+    res.status(201).json({ success: true, count: toInsert.length });
+  } catch (error) {
+    logger.error({ error, id }, "Failed to batch record IoT device events");
+    res.status(500).json({ error: "Failed to batch record IoT device events" });
   }
 });
 
@@ -619,6 +833,46 @@ router.patch("/devices/:id", requireAdmin, async (req, res): Promise<void> => {
   } catch (error) {
     logger.error({ error, id }, "Failed to update IoT device");
     res.status(500).json({ error: "Failed to update IoT device" });
+  }
+});
+
+/**
+ * ------------------------------------------------------------
+ * 11. POST /simulate-company - Provision & Simulate Enterprise Environment
+ * ------------------------------------------------------------
+ */
+router.post("/simulate-company", requireAuthOrBridgeKey, async (_req, res): Promise<void> => {
+  try {
+    const { spawn } = await import("node:child_process");
+    const scriptPath = (await import("node:path")).resolve(process.cwd(), "scripts/simulate-company.mjs");
+    
+    const child = spawn(process.execPath, [scriptPath], {
+      stdio: "pipe",
+      env: process.env,
+    });
+
+    let output = "";
+    child.stdout.on("data", (data) => { output += data.toString(); });
+    child.stderr.on("data", (data) => { output += data.toString(); });
+
+    child.on("close", (code) => {
+      if (code === 0) {
+        res.json({
+          success: true,
+          message: "ApexFin Enterprise environment successfully simulated!",
+          output,
+        });
+      } else {
+        logger.error({ output, code }, "Company simulation script exited with error");
+        res.status(500).json({
+          error: "Simulation process exited with an error",
+          output,
+        });
+      }
+    });
+  } catch (error) {
+    logger.error({ error }, "Failed to trigger company simulation");
+    res.status(500).json({ error: "Failed to trigger company simulation" });
   }
 });
 

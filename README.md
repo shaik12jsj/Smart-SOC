@@ -185,9 +185,10 @@ In a VirtualBox Host-Only lab (`192.168.56.0/24`):
 
 Developed as a **B.E. Major Project** in the **Department of Computer Science & Engineering (IoT & Cyber Security including Blockchain Technology)** at **Guru Nanak Dev Engineering College (GNDEC), Bidar**, affiliated with **Visvesvaraya Technological University (VTU)**.
 
-- **Shaik Umair** — Team Leader
-- **Mohammed Ali** — Team Member
-- **Syed Viqar Ahmed** — Team Member
+- **Shaik Umair** (`3GN23IC046`) — Team Leader
+- **Syed Mohammad Ali** (`3GN23IC054`) — Team Member
+- **Syed Viqar Ahmed** (`3GN23IC056`) — Team Member
+- **Prathik Kulkarni** (`3GN23IC034`) — Team Member
 
 ---
 

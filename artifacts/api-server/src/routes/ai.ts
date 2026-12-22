@@ -1179,6 +1179,110 @@ sudo iptables -I INPUT -s ${alert.srcIp || "192.168.56.106"} -j DROP
   }
 });
 
+function buildStructuredIncidentPlaybook(
+  incident: typeof incidentsTable.$inferSelect,
+  linkedAlert: typeof alertsTable.$inferSelect | null,
+): string {
+  const combinedText = `${incident.title} ${incident.description || ""} ${linkedAlert?.title || ""}`.toLowerCase();
+  const priority = (incident.priority || "medium").toUpperCase();
+  const status = (incident.status || "open").toUpperCase();
+  const srcIp = linkedAlert?.srcIp || "192.168.56.106";
+  const destIp = linkedAlert?.destIp || "192.168.56.3";
+
+  if (
+    combinedText.includes("tamper") ||
+    combinedText.includes("biometric") ||
+    combinedText.includes("mantra") ||
+    combinedText.includes("fingerprint")
+  ) {
+    return `### 🛡️ Incident Response Playbook: ${incident.incidentNumber}
+
+## Incident Posture
+- **Target Scope:** \`Mantra MFS100\` Physical Access Terminal (\`IoT / Biometric\`)
+- **Priority Level:** \`${priority}\` | **Status:** \`${status}\`
+- **MITRE ATT&CK:** \`T1078\` Valid Accounts / Physical Presentation Anomaly
+
+## Immediate Containment Actions
+1. **Verify Hardware Lockout:** Confirm the turnstile / Mantra MFS100 terminal remains locked in SmartSOC \`IoT Devices\` and block re-enrollment attempts.
+2. **Audit Physical Entry & Credentials:** Inspect CCTV / entry logs around the terminal timestamp and verify authorized templates on the local \`127.0.0.1:8088\` bridge.
+3. **Preserve Forensic Metadata:** Export sanitized biometric audit events from SmartSOC while keeping raw ISO templates isolated on the local edge bridge.
+
+\`\`\`bash
+# Inspect Mantra MFS100 Hardware & Enrolled Gallery (Local Edge Bridge):
+curl -s http://127.0.0.1:8088/status
+curl -s http://127.0.0.1:8088/gallery
+\`\`\``;
+  }
+
+  if (
+    combinedText.includes("ssh") ||
+    combinedText.includes("brute") ||
+    combinedText.includes("password") ||
+    combinedText.includes("login") ||
+    combinedText.includes("failed")
+  ) {
+    return `### 🛡️ Incident Response Playbook: ${incident.incidentNumber}
+
+## Incident Posture
+- **Attacker Source:** \`${srcIp}\` -> **Target Victim:** \`${destIp}\`
+- **Priority Level:** \`${priority}\` | **Status:** \`${status}\`
+- **MITRE ATT&CK:** \`T1110\` Brute Force (Credential Access)
+
+## Immediate Containment Actions
+1. **Drop Attacker Traffic:** Block source IP \`${srcIp}\` at the host firewall and log containment in SmartSOC SOAR.
+2. **Audit Compromised Accounts:** Check \`/var/log/auth.log\` on \`${destIp}\` to verify whether any SSH session succeeded before containment.
+3. **Harden SSH Access:** Enforce key-only authentication or rate-limit SSH (\`ufw limit 22/tcp\`) to prevent repeat password spraying.
+
+\`\`\`bash
+# Block Attacker IP & Verify Failed Logins on Ubuntu (${destIp}):
+sudo iptables -I INPUT -s ${srcIp} -j DROP
+sudo tail -n 25 /var/log/auth.log | grep -i "Failed password\\|Invalid user"
+\`\`\``;
+  }
+
+  if (
+    combinedText.includes("nmap") ||
+    combinedText.includes("scan") ||
+    combinedText.includes("recon")
+  ) {
+    return `### 🛡️ Incident Response Playbook: ${incident.incidentNumber}
+
+## Incident Posture
+- **Scanner Source:** \`${srcIp}\` -> **Target Victim:** \`${destIp}\`
+- **Priority Level:** \`${priority}\` | **Status:** \`${status}\`
+- **MITRE ATT&CK:** \`T1046\` Network Service Discovery
+
+## Immediate Containment Actions
+1. **Block Reconnaissance Source:** Add \`${srcIp}\` to the active firewall drop list before follow-up exploitation begins.
+2. **Review Exposed Services:** Inspect open listening sockets on \`${destIp}\` and close unnecessary ports.
+3. **Correlate Attack Sequences:** Check SmartSOC **Incidents -> Attack Sequences** for linked post-scan credential attacks.
+
+\`\`\`bash
+# Drop Scanner IP & Audit Listening Ports on ${destIp}:
+sudo iptables -I INPUT -s ${srcIp} -j DROP
+ss -tulnp
+\`\`\``;
+  }
+
+  return `### 🛡️ Incident Response Playbook: ${incident.incidentNumber}
+
+## Incident Posture
+- **Incident Title:** ${incident.title}
+- **Priority Level:** \`${priority}\` | **Status:** \`${status}\`
+- **Linked Source / Target:** \`${srcIp}\` -> \`${destIp}\`
+
+## Immediate Containment Actions
+1. **Verify Telemetry & Scope:** Confirm whether affected endpoint \`${destIp}\` shows active unauthorized connections.
+2. **Isolate Suspicious Origin:** Block external/attacker IP \`${srcIp}\` via SmartSOC SOAR Blocklist.
+3. **Document Resolution:** Record investigation notes and mark the incident resolved once containment is verified.
+
+\`\`\`bash
+# Firewall Containment & Socket Verification:
+sudo iptables -I INPUT -s ${srcIp} -j DROP
+ss -tunap
+\`\`\``;
+}
+
 /**
  * AI Incident Response Playbook Generator
  */
@@ -1191,22 +1295,47 @@ router.post("/ai/suggest-response/:incidentId", requireAuth, async (req, res): P
     const [incident] = await db.select().from(incidentsTable).where(eq(incidentsTable.id, incidentId));
     if (!incident) { res.status(404).json({ error: "Incident not found" }); return; }
 
-    const playbook = `### 🛡️ Incident Response Playbook: ${incident.incidentNumber} - ${incident.title}
+    let linkedAlert: typeof alertsTable.$inferSelect | null = null;
+    if (incident.alertId) {
+      const [foundAlert] = await db.select().from(alertsTable).where(eq(alertsTable.id, incident.alertId));
+      linkedAlert = foundAlert || null;
+    }
 
-**Incident Posture:**
-- **Priority Level:** \`${(incident.priority || "medium").toUpperCase()}\` | **Status:** \`${(incident.status || "open").toUpperCase()}\`
-- **Summary:** ${incident.description}
-
-**Immediate Containment Actions:**
-1. **Isolate Affected Ports:** Terminate unauthorized network access to vulnerable services.
-2. **Block Suspicious Attacker Node:** Drop packets from adversary IP at firewall.
-3. **Rotate Secrets:** Invalidate active session tokens and credentials.
-
+    let playbook = "";
+    const settings = await getGeminiSettings();
+    if (settings?.aiProvider === "gemini" && settings.aiApiKey && settings.aiApiKey.trim().length > 10) {
+      try {
+        const ai = new GoogleGenAI({ apiKey: settings.aiApiKey.trim() });
+        const prompt = `Generate a concise, structured SOC Incident Response Playbook in Markdown for SmartSOC.
+Format EXACTLY using these sections so the UI renders clean headings, badges, numbered steps, and one terminal code block:
+### 🛡️ Incident Response Playbook: ${incident.incidentNumber}
+## Incident Posture
+- 2-3 short bullet points (Source/Target or Device, Priority \`${(incident.priority || "medium").toUpperCase()}\` | Status \`${(incident.status || "open").toUpperCase()}\`, MITRE ATT&CK ID in backticks like \`T1110\` or \`T1078\`)
+## Immediate Containment Actions
+1. Three short actionable numbered steps tailored specifically to this incident type (if biometric/Mantra MFS100 tamper, give physical/IoT containment & \`http://127.0.0.1:8088\` checks — do NOT suggest blocking SSH ports unless it is SSH/network!).
 \`\`\`bash
-# Containment: Block suspicious inbound traffic:
-sudo iptables -I INPUT -p tcp --dport 22 -j DROP
-sudo iptables -I INPUT -p tcp --dport 9200 -j DROP
-\`\`\``;
+# 2 relevant verification/containment commands
+\`\`\`
+
+Incident Data:
+- Title: ${incident.title}
+- Priority: ${incident.priority}
+- Status: ${incident.status}
+- Description: ${incident.description || "N/A"}
+- Linked Alert Source IP: ${linkedAlert?.srcIp || "N/A"}
+- Linked Alert Dest IP: ${linkedAlert?.destIp || "N/A"}
+- Linked Alert Dest Port: ${linkedAlert?.destPort || "N/A"}
+- Linked Alert Sensor: ${linkedAlert?.source || "N/A"}`;
+
+        playbook = await generateGeminiResponse(ai, prompt);
+      } catch (geminiError: any) {
+        console.warn("[SmartSOC AI] Incident playbook Gemini fallback:", geminiError?.message || geminiError);
+      }
+    }
+
+    if (!playbook) {
+      playbook = buildStructuredIncidentPlaybook(incident, linkedAlert);
+    }
 
     res.json({
       actions: [],

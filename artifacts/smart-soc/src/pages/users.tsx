@@ -133,7 +133,7 @@ export default function UsersPage() {
                         <p className="text-xs text-muted-foreground">{user.email}</p>
                         {user.lastLogin && (
                           <p className="text-xs text-muted-foreground mt-1">
-                            Last login: {format(new Date(user.lastLogin), 'MMM dd, yyyy HH:mm')}
+                            Last login: {format(new Date(user.lastLogin), 'MMM dd, yyyy, h:mm a')}
                           </p>
                         )}
                       </div>

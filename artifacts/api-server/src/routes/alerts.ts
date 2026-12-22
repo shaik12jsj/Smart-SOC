@@ -20,7 +20,13 @@ router.get("/alerts", requireAuth, async (req, res): Promise<void> => {
   const where = conditions.length > 0 ? and(...conditions) : undefined;
 
   const [{ count }] = await db.select({ count: sql<number>`count(*)::int` }).from(alertsTable).where(where);
-  const alerts = await db.select().from(alertsTable).where(where).orderBy(desc(alertsTable.createdAt)).limit(limit).offset(offset);
+  const alerts = await db
+    .select()
+    .from(alertsTable)
+    .where(where)
+    .orderBy(desc(alertsTable.updatedAt), desc(alertsTable.id))
+    .limit(limit)
+    .offset(offset);
 
   // Enrich with assignee name
   const userIds = [...new Set(alerts.map(a => a.assignedTo).filter(Boolean))] as number[];

@@ -729,7 +729,7 @@ export default function AssetsPage() {
                     <span className="text-muted-foreground block text-[11px]">Last Activity Seen</span>
                     <span className="font-semibold text-foreground mt-0.5 block">
                       {assetDetails.asset.lastSeen
-                        ? format(new Date(assetDetails.asset.lastSeen), 'MMM dd, yyyy HH:mm')
+                        ? format(new Date(assetDetails.asset.lastSeen), 'MMM dd, yyyy, h:mm a')
                         : 'Never'}
                     </span>
                   </div>
@@ -790,7 +790,7 @@ export default function AssetsPage() {
                             {alert.srcIp} ➔ {alert.destIp}
                             {alert.destPort ? `:${alert.destPort}` : ''}
                           </span>
-                          <span>{format(new Date(alert.createdAt), 'MMM dd, HH:mm')}</span>
+                          <span>{format(new Date(alert.createdAt), 'MMM dd, h:mm a')}</span>
                         </div>
                       </div>
                     ))}

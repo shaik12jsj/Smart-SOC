@@ -69,6 +69,8 @@ export function assessRisk(
       "bruteforce",
       "credential stuffing",
       "multiple authentication failures",
+      "multiple failed logins",
+      "missed the password",
       "authentication attack",
       "password attack",
       "login attack",
@@ -121,6 +123,18 @@ export function assessRisk(
   ) {
     score = 10;
     reason = "Low-risk network discovery event";
+  }
+
+  // Routine host port/package telemetry (Wazuh Rule 533 / 2904)
+  else if (
+    containsAny(eventText, [
+      "listened ports status",
+      "netstat) changed",
+      "dpkg (debian package)",
+    ])
+  ) {
+    score = 15;
+    reason = "Routine host port or package state change";
   }
 
   /*

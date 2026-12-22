@@ -12,9 +12,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { useGetAlerts, GetAlertsSeverity, GetAlertsStatus } from '@workspace/api-client-react';
+import { useGetAlerts, getGetAlertsQueryKey, GetAlertsSeverity, GetAlertsStatus } from '@workspace/api-client-react';
 import { SeverityBadge } from '@/components/severity-badge';
 import { StatusBadge } from '@/components/status-badge';
+import { parseAlertDescription } from '@/lib/alert-description';
 import { format } from 'date-fns';
 
 export default function AlertsPage() {
@@ -24,12 +25,19 @@ export default function AlertsPage() {
   const [page, setPage] = useState(1);
   const [, setLocation] = useLocation();
 
-  const { data, isLoading } = useGetAlerts({
+  const alertParams = {
     search: search || undefined,
     severity: severity !== 'all' ? severity : undefined,
     status: status !== 'all' ? status : undefined,
     page,
     limit: 20,
+  };
+
+  const { data, isLoading } = useGetAlerts(alertParams, {
+    query: {
+      queryKey: getGetAlertsQueryKey(alertParams),
+      refetchInterval: 5000,
+    },
   });
 
   return (
@@ -107,11 +115,27 @@ export default function AlertsPage() {
                         </span>
                       </div>
                       <h3 className="font-semibold text-sm mb-1 truncate">{alert.title}</h3>
-                      {alert.description && (
-                        <p className="text-xs text-muted-foreground line-clamp-2">
-                          {alert.description}
-                        </p>
-                      )}
+                      {alert.description && (() => {
+                        const parsed = parseAlertDescription(alert.description);
+                        return (
+                          <div className="space-y-1 text-xs text-muted-foreground">
+                            {parsed.summary && (
+                              <p className="line-clamp-1 text-foreground/80">{parsed.summary}</p>
+                            )}
+                            {(parsed.riskLabel || parsed.reason) && (
+                              <p className="line-clamp-1">
+                                {parsed.riskLabel && (
+                                  <span className="font-mono font-medium text-foreground/90">
+                                    Risk: {parsed.riskLabel}
+                                  </span>
+                                )}
+                                {parsed.riskLabel && parsed.reason ? ' • ' : ''}
+                                {parsed.reason}
+                              </p>
+                            )}
+                          </div>
+                        );
+                      })()}
                       <div className="flex items-center gap-4 mt-2 text-xs text-muted-foreground">
                         {alert.srcIp && (
                           <span className="font-mono">
@@ -132,7 +156,7 @@ export default function AlertsPage() {
                       </div>
                     </div>
                     <div className="text-right text-xs text-muted-foreground whitespace-nowrap">
-                      {format(new Date(alert.createdAt), 'MMM dd, HH:mm')}
+                      {format(new Date(alert.updatedAt || alert.createdAt), 'MMM dd, h:mm:ss a')}
                     </div>
                   </div>
                 </Link>

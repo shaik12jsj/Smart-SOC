@@ -10,7 +10,7 @@ import {
 import { desc, eq, and, isNull, sql } from "drizzle-orm";
 
 import { requireAuth } from "../lib/auth";
-import { assessRisk } from "../services/risk-engine";
+import { assessRisk, type RiskLevel } from "../services/risk-engine";
 import { correlateAlertIntoAttackSequence } from "../services/attack-sequence-engine";
 
 const router: IRouter = Router();
@@ -38,14 +38,51 @@ function getAlertTitle(
   correlationFamily: string,
   eventType: string,
 ): string {
-  if (
-    source === "wazuh" &&
-    correlationFamily === "authentication-attack"
-  ) {
-    return "SSH Brute-Force Attack";
+  if (source === "suricata" && correlationFamily === "nmap-port-scan") {
+    return "Nmap Port Scan Detected";
+  }
+
+  if (source === "wazuh") {
+    if (correlationFamily === "ssh-brute-force") {
+      return "SSH Brute-Force Attack";
+    }
+    if (correlationFamily === "ssh-login-failure") {
+      return "SSH Failed Login Attempt";
+    }
   }
 
   return eventType;
+}
+
+const SEVERITY_RANK: Record<RiskLevel, number> = {
+  low: 1,
+  medium: 2,
+  high: 3,
+  critical: 4,
+};
+
+function maxSeverity(existing: string | null | undefined, incoming: RiskLevel): RiskLevel {
+  const existingRank = SEVERITY_RANK[(existing || "").toLowerCase() as RiskLevel] || 0;
+  const incomingRank = SEVERITY_RANK[incoming] || 0;
+  if (existingRank > incomingRank) {
+    return existing!.toLowerCase() as RiskLevel;
+  }
+  return incoming;
+}
+
+function getCleanAlertDescription(
+  source: string,
+  correlationFamily: string,
+  description: string | null | undefined,
+): string {
+  const raw = (description || `Security event detected by ${source}`).trim();
+  if (source === "suricata" && correlationFamily === "nmap-port-scan") {
+    const sidMatch = raw.match(/SID\s*\d+/i);
+    return sidMatch
+      ? `Nmap network port and service reconnaissance probe detected | ${sidMatch[0].toUpperCase()}`
+      : "Nmap network port and service reconnaissance probe detected";
+  }
+  return raw;
 }
 
 /**
@@ -66,7 +103,7 @@ router.get("/events", requireAuth, async (req, res): Promise<void> => {
       .select()
       .from(securityEventsTable)
       .where(eq(securityEventsTable.source, source as any))
-      .orderBy(desc(securityEventsTable.timestamp))
+      .orderBy(desc(securityEventsTable.timestamp), desc(securityEventsTable.id))
       .limit(limit);
 
     res.json(events);
@@ -76,7 +113,7 @@ router.get("/events", requireAuth, async (req, res): Promise<void> => {
   const events = await db
     .select()
     .from(securityEventsTable)
-    .orderBy(desc(securityEventsTable.timestamp))
+    .orderBy(desc(securityEventsTable.timestamp), desc(securityEventsTable.id))
     .limit(limit);
 
   res.json(events);
@@ -119,7 +156,7 @@ router.get("/events", requireAuth, async (req, res): Promise<void> => {
  * PostgreSQL advisory locking is used to prevent
  * concurrent ingestion requests from creating duplicate alerts.
  */
-router.post("/events/ingest", async (req, res): Promise<void> => {
+async function handleEventIngest(req: any, res: any): Promise<void> {
   try {
     /**
      * ------------------------------------------------------------
@@ -128,6 +165,7 @@ router.post("/events/ingest", async (req, res): Promise<void> => {
      */
 
     const expectedKey = process.env.SOC_INGEST_KEY;
+    const bridgeKey = process.env.IOT_DEVICE_KEY || "smartsoc_iot_bridge_secret";
 
     if (!expectedKey) {
       res.status(500).json({
@@ -136,9 +174,11 @@ router.post("/events/ingest", async (req, res): Promise<void> => {
       return;
     }
 
-    const providedKey = req.header("X-SOC-INGEST-KEY");
+    const providedKey =
+      req.header("X-SOC-INGEST-KEY") ||
+      req.header("X-IOT-DEVICE-KEY");
 
-    if (!providedKey || providedKey !== expectedKey) {
+    if (!providedKey || (providedKey !== expectedKey && providedKey !== bridgeKey)) {
       res.status(401).json({
         error: "Unauthorized",
       });
@@ -210,6 +250,18 @@ router.post("/events/ingest", async (req, res): Promise<void> => {
      * ------------------------------------------------------------
      */
 
+    const serverNow = new Date();
+    let normalizedTimestamp = serverNow;
+    if (timestamp) {
+      const parsed = new Date(timestamp);
+      if (!isNaN(parsed.getTime())) {
+        // Clamp VM clock/timezone skew (> 5 min off server UTC) to real serverNow
+        // so live Kali/Ubuntu alerts always surface at the top of Alerts & Dashboard
+        const skewMs = Math.abs(serverNow.getTime() - parsed.getTime());
+        normalizedTimestamp = skewMs <= 5 * 60 * 1000 ? parsed : serverNow;
+      }
+    }
+
     const [event] = await db
       .insert(securityEventsTable)
       .values({
@@ -238,9 +290,7 @@ router.post("/events/ingest", async (req, res): Promise<void> => {
               ? JSON.stringify(rawLog)
               : null,
 
-        timestamp: timestamp
-          ? new Date(timestamp)
-          : new Date(),
+        timestamp: normalizedTimestamp,
       })
       .returning();
 
@@ -300,20 +350,6 @@ router.post("/events/ingest", async (req, res): Promise<void> => {
         risk,
         alert: null,
       });
-    let attackSequence = null;
-
-    if (alert) {
-      try {
-        attackSequence =
-          await correlateAlertIntoAttackSequence(alert);
-      } catch (sequenceError) {
-        console.error(
-          "Attack sequence correlation failed:",
-          sequenceError,
-        );
-      }
-    }
-
       return;
     }
 
@@ -356,19 +392,40 @@ router.post("/events/ingest", async (req, res): Promise<void> => {
 
     let correlationFamily = eventType;
 
+    if (source === "suricata") {
+      const text =
+        `${eventType} ${description || ""}`.toLowerCase();
+
+      if (
+        text.includes("nmap") ||
+        text.includes("port scan") ||
+        text.includes("portscan")
+      ) {
+        correlationFamily = "nmap-port-scan";
+      }
+    }
+
     if (source === "wazuh") {
       const text =
         `${eventType} ${description || ""}`.toLowerCase();
 
       if (
         text.includes("brute force") ||
+        text.includes("bruteforce") ||
+        text.includes("multiple failed logins") ||
+        text.includes("multiple authentication failures") ||
+        text.includes("missed the password") ||
+        text.includes("authentication attack") ||
+        text.includes("password attack")
+      ) {
+        correlationFamily = "ssh-brute-force";
+      } else if (
         text.includes("login failed") ||
         text.includes("login using a non-existent user") ||
-        text.includes("missed the password") ||
         text.includes("authentication") ||
         text.includes("password")
       ) {
-        correlationFamily = "authentication-attack";
+        correlationFamily = "ssh-login-failure";
       }
     }
 
@@ -435,14 +492,9 @@ router.post("/events/ingest", async (req, res): Promise<void> => {
        * the exact Wazuh rule description to match.
        */
 
-      if (
-        source !== "wazuh" ||
-        correlationFamily === eventType
-      ) {
-        alertConditions.push(
-          eq(alertsTable.title, eventType),
-        );
-      }
+      alertConditions.push(
+        eq(alertsTable.title, normalizedAlertTitle),
+      );
 
       if (srcIp) {
         alertConditions.push(
@@ -540,9 +592,16 @@ router.post("/events/ingest", async (req, res): Promise<void> => {
              * ----------------------------------------------------
              */
 
+            const effectiveSeverity = maxSeverity(existingAlert.severity, risk.level);
+            const riskLine =
+              effectiveSeverity !== risk.level
+                ? `SmartSOC Risk: ${effectiveSeverity.toUpperCase()} (Peak preserved; latest event: ${risk.level.toUpperCase()} ${risk.score}/100)`
+                : `SmartSOC Risk: ${risk.level.toUpperCase()} (${risk.score}/100)`;
+
+            const cleanDescription = getCleanAlertDescription(source, correlationFamily, description);
             const updatedDescription =
-              `${description || `Security event detected by ${source}`}\n\n` +
-              `SmartSOC Risk: ${risk.level.toUpperCase()} (${risk.score}/100)\n` +
+              `${cleanDescription}\n\n` +
+              `${riskLine}\n` +
               `Reason: ${risk.reason}\n\n` +
               `Latest detection: ${eventTimestamp.toISOString()}`;
 
@@ -550,9 +609,9 @@ router.post("/events/ingest", async (req, res): Promise<void> => {
               .update(alertsTable)
               .set({
                 /**
-                 * Keep the highest/current risk level.
+                 * Escalate-only severity: preserve the highest severity seen in this correlation window.
                  */
-                severity: risk.level,
+                severity: effectiveSeverity,
 
                 /**
                  * IMPORTANT:
@@ -651,7 +710,7 @@ router.post("/events/ingest", async (req, res): Promise<void> => {
           title: normalizedAlertTitle,
 
           description:
-            `${description || `Security event detected by ${source}`}\n\n` +
+            `${getCleanAlertDescription(source, correlationFamily, description)}\n\n` +
             `SmartSOC Risk: ${risk.level.toUpperCase()} (${risk.score}/100)\n` +
             `Reason: ${risk.reason}`,
 
@@ -727,6 +786,15 @@ router.post("/events/ingest", async (req, res): Promise<void> => {
 
     alert = correlationResult.alert;
 
+    let attackSequence = null;
+    if (alert) {
+      try {
+        attackSequence = await correlateAlertIntoAttackSequence(alert);
+      } catch (sequenceError) {
+        console.error("Attack sequence correlation failed:", sequenceError);
+      }
+    }
+
     /**
      * ------------------------------------------------------------
      * 9. Return result
@@ -738,6 +806,7 @@ router.post("/events/ingest", async (req, res): Promise<void> => {
       event,
       risk,
       alert,
+      attackSequence,
     });
   } catch (error) {
     console.error(
@@ -749,6 +818,9 @@ router.post("/events/ingest", async (req, res): Promise<void> => {
       error: "Failed to ingest security event",
     });
   }
-});
+}
+
+router.post("/events/ingest", handleEventIngest);
+router.post("/events", handleEventIngest);
 
 export default router;

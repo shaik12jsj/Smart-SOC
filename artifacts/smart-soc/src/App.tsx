@@ -108,6 +108,9 @@ function Router() {
           </ProtectedRoute>
         )}
       </Route>
+      <Route path="/iot-logs">
+        <Redirect to="/iot-devices" />
+      </Route>
       <Route path="/threat-intel">
         {() => (
           <ProtectedRoute>

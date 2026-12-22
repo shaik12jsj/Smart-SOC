@@ -343,7 +343,7 @@ export default function ResponsePage() {
                         </Badge>
                       </div>
                       <span className="text-[11px] text-muted-foreground block">
-                        {format(new Date(item.blockedAt), 'MMM dd, yyyy HH:mm:ss')}
+                        {format(new Date(item.blockedAt), 'MMM dd, yyyy, h:mm:ss a')}
                       </span>
                     </div>
                   </div>

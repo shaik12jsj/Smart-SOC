@@ -140,7 +140,7 @@ export default function ReportsPage() {
                           >
                             {report.status}
                           </Badge>
-                          <span>{format(new Date(report.createdAt), 'MMM dd, yyyy HH:mm')}</span>
+                          <span>{format(new Date(report.createdAt), 'MMM dd, yyyy, h:mm a')}</span>
                         </div>
                       </div>
                     </div>

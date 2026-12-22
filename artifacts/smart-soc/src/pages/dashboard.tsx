@@ -329,7 +329,7 @@ export default function DashboardPage() {
                     stroke="#64748b"
                     fontSize={11}
                     tickFormatter={(value) =>
-                      format(new Date(value), 'HH:mm')
+                      format(new Date(value), 'h:mm a')
                     }
                   />
 
@@ -586,7 +586,7 @@ export default function DashboardPage() {
                       <td className="py-3 pr-4 font-mono text-xs text-muted-foreground">
                         {format(
                           new Date(event.timestamp),
-                          'HH:mm:ss',
+                          'h:mm:ss a',
                         )}
                       </td>
 

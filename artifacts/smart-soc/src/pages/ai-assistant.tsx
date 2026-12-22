@@ -284,7 +284,7 @@ Type your question below or click one of the suggested prompts to get started.`,
                       <Sparkles className="w-3.5 h-3.5" />
                       {msg.engine || 'SmartSOC AI'}
                     </span>
-                    <span className="font-mono text-[10px]">{format(msg.timestamp, 'HH:mm:ss')}</span>
+                    <span className="font-mono text-[10px]">{format(msg.timestamp, 'h:mm:ss a')}</span>
                   </div>
                 )}
 

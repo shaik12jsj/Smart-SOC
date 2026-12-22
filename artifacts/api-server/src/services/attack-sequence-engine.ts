@@ -87,6 +87,8 @@ function mapAlertToMitre(alert: AlertLike): AttackMapping[] {
       "bruteforce",
       "credential stuffing",
       "login failed",
+      "failed login",
+      "failed logins",
       "authentication attack",
       "password attack",
       "missed the password",

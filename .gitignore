@@ -49,6 +49,7 @@ Thumbs.db
 .local/
 data/
 Smart-SOC-main/
+PenDrive_Submission/
 lib/db/drizzle/
 .env
 *.log
